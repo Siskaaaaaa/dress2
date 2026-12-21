@@ -1,4 +1,4 @@
-Flask
+﻿Flask
 openpyxl
 Werkzeug
 psycopg[binary]>=3.1
