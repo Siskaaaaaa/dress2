@@ -7,9 +7,16 @@ from zoneinfo import ZoneInfo
 
 from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
 import openpyxl
-import pymysql
-from pymysql.cursors import DictCursor
+import psycopg
+from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash
+
+try:
+    import pymysql
+    from pymysql.cursors import DictCursor
+except ImportError:  # pragma: no cover
+    pymysql = None
+    DictCursor = None
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-secret-key-ganti-di-production")
@@ -22,6 +29,11 @@ EXCEL_PATH = os.path.join(
 )
 STORE_PATH = os.path.join(app.instance_path, "live_pulse_store.json")
 WIB = ZoneInfo("Asia/Jakarta")
+
+DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
+USE_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+if USE_POSTGRES and DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://") :]
 
 DB_CONFIG = {
     "host": os.environ.get("MYSQL_HOST", "127.0.0.1"),
@@ -95,7 +107,23 @@ def _is_safe_url(target: str | None) -> bool:
 
 
 def get_db_conn():
+    if USE_POSTGRES:
+        return psycopg.connect(
+            DATABASE_URL,
+            row_factory=dict_row,
+            autocommit=False,
+            connect_timeout=5,
+            prepare_threshold=None,
+        )
+    if pymysql is None:
+        raise RuntimeError("pymysql tidak terpasang dan DATABASE_URL belum diatur.")
     return pymysql.connect(**DB_CONFIG)
+
+
+def _db_error_message() -> str:
+    if USE_POSTGRES:
+        return "Koneksi database PostgreSQL/Supabase gagal. Periksa DATABASE_URL di Vercel."
+    return "Koneksi database MySQL gagal. Pastikan MySQL di XAMPP sudah aktif."
 
 
 def _get_user_by_email(email: str) -> tuple[dict | None, str | None]:
@@ -111,7 +139,8 @@ def _get_user_by_email(email: str) -> tuple[dict | None, str | None]:
                 return cur.fetchone(), None
         finally:
             conn.close()
-    except pymysql.MySQLError as exc:
+    except Exception as exc:
+        app.logger.warning("DB get user failed: %s", exc)
         return None, str(exc)
 
 
@@ -132,11 +161,14 @@ def _load_pulse_store() -> dict:
 
 
 def _save_pulse_store(data: dict) -> None:
-    os.makedirs(os.path.dirname(STORE_PATH), exist_ok=True)
-    tmp_path = f"{STORE_PATH}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, STORE_PATH)
+    try:
+        os.makedirs(os.path.dirname(STORE_PATH), exist_ok=True)
+        tmp_path = f"{STORE_PATH}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, STORE_PATH)
+    except OSError as exc:
+        app.logger.warning("Store JSON save skipped: %s", exc)
 
 
 def _load_pulse_store_by_date(tanggal: str) -> dict:
@@ -222,15 +254,17 @@ def _load_pulse_from_db(tanggal: str | None = None) -> dict | None:
 
         hourly = []
         for h in hourly_rows:
-            hourly.append({
-                "tanggal": str(h.get("tanggal") or "")[:10],
-                "line_code": str(h.get("line_code") or "").strip().upper(),
-                "shift": str(h.get("shift") or "").strip().upper(),
-                "jam_ke": int(_num(h.get("jam_ke"), 1)),
-                "work_plan": _num(h.get("work_plan"), 0),
-                "actual_pcs": _num(h.get("actual_pcs"), 0),
-                "updated_at": str(h.get("updated_at") or ""),
-            })
+            hourly.append(
+                {
+                    "tanggal": str(h.get("tanggal") or "")[:10],
+                    "line_code": str(h.get("line_code") or "").strip().upper(),
+                    "shift": str(h.get("shift") or "").strip().upper(),
+                    "jam_ke": int(_num(h.get("jam_ke"), 1)),
+                    "work_plan": _num(h.get("work_plan"), 0),
+                    "actual_pcs": _num(h.get("actual_pcs"), 0),
+                    "updated_at": str(h.get("updated_at") or ""),
+                }
+            )
 
         updated_at = ""
         if hourly:
@@ -239,8 +273,8 @@ def _load_pulse_from_db(tanggal: str | None = None) -> dict | None:
             updated_at = list(schedules.values())[-1].get("updated_at", "")
 
         return {"schedules": schedules, "hourly": hourly, "updated_at": updated_at}
-    except pymysql.MySQLError as exc:
-        app.logger.warning("MySQL load pulse failed: %s", exc)
+    except Exception as exc:
+        app.logger.warning("DB load pulse failed: %s", exc)
         return None
 
 
@@ -249,24 +283,46 @@ def _save_pulse_to_db(schedule: dict, hourly_entry: dict) -> bool:
         conn = get_db_conn()
         try:
             with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO d2_line_schedules
-                        (tanggal, line_code, shift, buyer_style, daily_plan, work_plan, working_min, start_time, updated_at)
-                    VALUES
-                        (%(tanggal)s, %(line_code)s, %(shift)s, %(buyer_style)s, %(daily_plan)s, %(work_plan)s, %(working_min)s, %(start_time)s, %(updated_at)s)
-                    ON DUPLICATE KEY UPDATE
-                        id = LAST_INSERT_ID(id),
-                        buyer_style = VALUES(buyer_style),
-                        daily_plan = VALUES(daily_plan),
-                        work_plan = VALUES(work_plan),
-                        working_min = VALUES(working_min),
-                        start_time = VALUES(start_time),
-                        updated_at = VALUES(updated_at)
-                    """,
-                    schedule,
-                )
-                schedule_id = cur.lastrowid
+                if USE_POSTGRES:
+                    cur.execute(
+                        """
+                        INSERT INTO d2_line_schedules
+                            (tanggal, line_code, shift, buyer_style, daily_plan, work_plan, working_min, start_time, updated_at)
+                        VALUES
+                            (%(tanggal)s, %(line_code)s, %(shift)s, %(buyer_style)s, %(daily_plan)s, %(work_plan)s, %(working_min)s, %(start_time)s, %(updated_at)s)
+                        ON CONFLICT (tanggal, line_code, shift) DO UPDATE SET
+                            buyer_style = EXCLUDED.buyer_style,
+                            daily_plan = EXCLUDED.daily_plan,
+                            work_plan = EXCLUDED.work_plan,
+                            working_min = EXCLUDED.working_min,
+                            start_time = EXCLUDED.start_time,
+                            updated_at = EXCLUDED.updated_at
+                        RETURNING id
+                        """,
+                        schedule,
+                    )
+                    row = cur.fetchone()
+                    schedule_id = row["id"] if row else None
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO d2_line_schedules
+                            (tanggal, line_code, shift, buyer_style, daily_plan, work_plan, working_min, start_time, updated_at)
+                        VALUES
+                            (%(tanggal)s, %(line_code)s, %(shift)s, %(buyer_style)s, %(daily_plan)s, %(work_plan)s, %(working_min)s, %(start_time)s, %(updated_at)s)
+                        ON DUPLICATE KEY UPDATE
+                            id = LAST_INSERT_ID(id),
+                            buyer_style = VALUES(buyer_style),
+                            daily_plan = VALUES(daily_plan),
+                            work_plan = VALUES(work_plan),
+                            working_min = VALUES(working_min),
+                            start_time = VALUES(start_time),
+                            updated_at = VALUES(updated_at)
+                        """,
+                        schedule,
+                    )
+                    schedule_id = cur.lastrowid
+
                 if not schedule_id:
                     cur.execute(
                         """
@@ -280,7 +336,7 @@ def _save_pulse_to_db(schedule: dict, hourly_entry: dict) -> bool:
                     schedule_id = row["id"] if row else None
 
                 if not schedule_id:
-                    raise pymysql.MySQLError("Gagal mendapatkan schedule_id dari d2_line_schedules")
+                    raise RuntimeError("Gagal mendapatkan schedule_id dari d2_line_schedules")
 
                 payload_hourly = {
                     "schedule_id": schedule_id,
@@ -289,19 +345,35 @@ def _save_pulse_to_db(schedule: dict, hourly_entry: dict) -> bool:
                     "actual_pcs": hourly_entry["actual_pcs"],
                     "updated_at": hourly_entry["updated_at"],
                 }
-                cur.execute(
-                    """
-                    INSERT INTO d2_hourly_outputs
-                        (schedule_id, jam_ke, work_plan, actual_pcs, updated_at)
-                    VALUES
-                        (%(schedule_id)s, %(jam_ke)s, %(work_plan)s, %(actual_pcs)s, %(updated_at)s)
-                    ON DUPLICATE KEY UPDATE
-                        work_plan = VALUES(work_plan),
-                        actual_pcs = VALUES(actual_pcs),
-                        updated_at = VALUES(updated_at)
-                    """,
-                    payload_hourly,
-                )
+
+                if USE_POSTGRES:
+                    cur.execute(
+                        """
+                        INSERT INTO d2_hourly_outputs
+                            (schedule_id, jam_ke, work_plan, actual_pcs, updated_at)
+                        VALUES
+                            (%(schedule_id)s, %(jam_ke)s, %(work_plan)s, %(actual_pcs)s, %(updated_at)s)
+                        ON CONFLICT (schedule_id, jam_ke) DO UPDATE SET
+                            work_plan = EXCLUDED.work_plan,
+                            actual_pcs = EXCLUDED.actual_pcs,
+                            updated_at = EXCLUDED.updated_at
+                        """,
+                        payload_hourly,
+                    )
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO d2_hourly_outputs
+                            (schedule_id, jam_ke, work_plan, actual_pcs, updated_at)
+                        VALUES
+                            (%(schedule_id)s, %(jam_ke)s, %(work_plan)s, %(actual_pcs)s, %(updated_at)s)
+                        ON DUPLICATE KEY UPDATE
+                            work_plan = VALUES(work_plan),
+                            actual_pcs = VALUES(actual_pcs),
+                            updated_at = VALUES(updated_at)
+                        """,
+                        payload_hourly,
+                    )
             conn.commit()
             return True
         except Exception:
@@ -309,8 +381,8 @@ def _save_pulse_to_db(schedule: dict, hourly_entry: dict) -> bool:
             raise
         finally:
             conn.close()
-    except pymysql.MySQLError as exc:
-        app.logger.warning("MySQL save pulse failed: %s", exc)
+    except Exception as exc:
+        app.logger.warning("DB save pulse failed: %s", exc)
         return False
 
 
@@ -345,6 +417,7 @@ def login_required_for_input(view_func):
             flash("Silakan login terlebih dahulu untuk memasukkan data.", "error")
             return redirect(url_for("login", next=request.path))
         return view_func(*args, **kwargs)
+
     return wrapped
 
 
@@ -360,7 +433,9 @@ def role_required(*roles):
                 flash("Akun Anda tidak memiliki akses ke halaman ini.", "error")
                 return redirect(url_for("dashboard"))
             return view_func(*args, **kwargs)
+
         return wrapped
+
     return decorator
 
 
@@ -416,15 +491,17 @@ def load_excel_dashboard():
                 continue
             start_dt = ws_w.cell(r, 3).value
             end_dt = ws_w.cell(r, 4).value
-            weekly.append({
-                "week": wk,
-                "tgl_mulai": start_dt.strftime("%d %b") if isinstance(start_dt, datetime) else str(start_dt or ""),
-                "tgl_akhir": end_dt.strftime("%d %b") if isinstance(end_dt, datetime) else str(end_dt or ""),
-                "plan_week": _num(ws_w.cell(r, 6).value, 0),
-                "start_up": int(_num(ws_w.cell(r, 8).value, 0)),
-                "running": int(_num(ws_w.cell(r, 9).value, 0)),
-                "off": int(_num(ws_w.cell(r, 10).value, 0)),
-            })
+            weekly.append(
+                {
+                    "week": wk,
+                    "tgl_mulai": start_dt.strftime("%d %b") if isinstance(start_dt, datetime) else str(start_dt or ""),
+                    "tgl_akhir": end_dt.strftime("%d %b") if isinstance(end_dt, datetime) else str(end_dt or ""),
+                    "plan_week": _num(ws_w.cell(r, 6).value, 0),
+                    "start_up": int(_num(ws_w.cell(r, 8).value, 0)),
+                    "running": int(_num(ws_w.cell(r, 9).value, 0)),
+                    "off": int(_num(ws_w.cell(r, 10).value, 0)),
+                }
+            )
 
         ws_t = wb["TREND"]
         trend = []
@@ -433,11 +510,13 @@ def load_excel_dashboard():
             act = ws_t.cell(r, 8).value
             plan = ws_t.cell(r, 7).value
             if tgl is not None and (act is not None or plan is not None):
-                trend.append({
-                    "tgl": int(_num(tgl, r - 5)),
-                    "plan": _num(plan, 0),
-                    "actual": _num(act, 0) if act is not None else None,
-                })
+                trend.append(
+                    {
+                        "tgl": int(_num(tgl, r - 5)),
+                        "plan": _num(plan, 0),
+                        "actual": _num(act, 0) if act is not None else None,
+                    }
+                )
 
         chiefs = []
         for r in range(43, 48):
@@ -450,15 +529,17 @@ def load_excel_dashboard():
             var_m = _num(ws_d.cell(r, 7).value, act_m - plan_m)
             ach_raw = ws_d.cell(r, 8).value
             ach_m = _num(ach_raw, (act_m / plan_m) if plan_m > 0 else 0)
-            chiefs.append({
-                "chief": str(chief_name).strip(),
-                "plan_bulan": plan_b,
-                "plan_mtd": plan_m,
-                "actual_mtd": act_m,
-                "variance": var_m,
-                "ach": ach_m,
-                "remarks": str(ws_d.cell(r, 9).value or "").strip(),
-            })
+            chiefs.append(
+                {
+                    "chief": str(chief_name).strip(),
+                    "plan_bulan": plan_b,
+                    "plan_mtd": plan_m,
+                    "actual_mtd": act_m,
+                    "variance": var_m,
+                    "ach": ach_m,
+                    "remarks": str(ws_d.cell(r, 9).value or "").strip(),
+                }
+            )
 
         lines = []
         for r in range(51, 75):
@@ -477,17 +558,19 @@ def load_excel_dashboard():
             var_m = _num(ws_d.cell(r, 7).value, act_m - plan_m)
             ach_raw = ws_d.cell(r, 8).value
             ach_m = _num(ach_raw, (act_m / plan_m) if plan_m > 0 else 0)
-            lines.append({
-                "line": code_str,
-                "supervisor": str(sup or "-").strip(),
-                "chief": str(sup or "-").strip(),
-                "plan_bulan": plan_b,
-                "plan_mtd": plan_m,
-                "actual_mtd": act_m,
-                "variance": var_m,
-                "ach": ach_m,
-                "remarks": str(ws_d.cell(r, 9).value or "").strip(),
-            })
+            lines.append(
+                {
+                    "line": code_str,
+                    "supervisor": str(sup or "-").strip(),
+                    "chief": str(sup or "-").strip(),
+                    "plan_bulan": plan_b,
+                    "plan_mtd": plan_m,
+                    "actual_mtd": act_m,
+                    "variance": var_m,
+                    "ach": ach_m,
+                    "remarks": str(ws_d.cell(r, 9).value or "").strip(),
+                }
+            )
 
         if not lines and "PRODUCTIVITY" in wb.sheetnames:
             ws_p = wb["PRODUCTIVITY"]
@@ -497,18 +580,20 @@ def load_excel_dashboard():
                     continue
                 plan_m = _num(ws_p.cell(r, 6).value, 0)
                 act_m = _num(ws_p.cell(r, 7).value, 0)
-                lines.append({
-                    "line": str(line_code).strip(),
-                    "supervisor": str(ws_p.cell(r, 3).value or "-").strip(),
-                    "chief": str(ws_p.cell(r, 3).value or "-").strip(),
-                    "mp": int(_num(ws_p.cell(r, 4).value, 0)),
-                    "plan_bulan": 0,
-                    "plan_mtd": plan_m,
-                    "actual_mtd": act_m,
-                    "variance": act_m - plan_m,
-                    "ach": (act_m / plan_m) if plan_m > 0 else 0,
-                    "remarks": "",
-                })
+                lines.append(
+                    {
+                        "line": str(line_code).strip(),
+                        "supervisor": str(ws_p.cell(r, 3).value or "-").strip(),
+                        "chief": str(ws_p.cell(r, 3).value or "-").strip(),
+                        "mp": int(_num(ws_p.cell(r, 4).value, 0)),
+                        "plan_bulan": 0,
+                        "plan_mtd": plan_m,
+                        "actual_mtd": act_m,
+                        "variance": act_m - plan_m,
+                        "ach": (act_m / plan_m) if plan_m > 0 else 0,
+                        "remarks": "",
+                    }
+                )
 
         return {"kpi": kpi, "weekly": weekly, "trend": trend, "chiefs": chiefs, "lines": lines}
     finally:
@@ -542,13 +627,16 @@ def build_live_pulse_payload(tanggal: str | None = None):
         code = str(s.get("line_code") or "").strip().upper()
         if not code:
             continue
-        item = by_code.setdefault(code, {
-            "line": code,
-            "chief": s.get("buyer_style") or s.get("shift") or "-",
-            "supervisor": s.get("buyer_style") or s.get("shift") or "-",
-            "plan_mtd": 0.0,
-            "actual_mtd": actual_by_line.get(code, 0.0),
-        })
+        item = by_code.setdefault(
+            code,
+            {
+                "line": code,
+                "chief": s.get("buyer_style") or s.get("shift") or "-",
+                "supervisor": s.get("buyer_style") or s.get("shift") or "-",
+                "plan_mtd": 0.0,
+                "actual_mtd": actual_by_line.get(code, 0.0),
+            },
+        )
         item["plan_mtd"] += _num(s.get("daily_plan"), 0)
         if s.get("buyer_style"):
             item["chief"] = s.get("buyer_style")
@@ -559,12 +647,14 @@ def build_live_pulse_payload(tanggal: str | None = None):
     for h in hourly[-10:]:
         plan_h = _num(h.get("work_plan"), 0)
         act_h = _num(h.get("actual_pcs"), 0)
-        hourly_variance.append({
-            "line": f"Line {h.get('line_code', '-')}",
-            "shift": f"{h.get('shift', 'SHIFT')} · HOUR {h.get('jam_ke', '-')}",
-            "plan": plan_h,
-            "actual": act_h,
-        })
+        hourly_variance.append(
+            {
+                "line": f"Line {h.get('line_code', '-')}",
+                "shift": f"{h.get('shift', 'SHIFT')} · HOUR {h.get('jam_ke', '-')}",
+                "plan": plan_h,
+                "actual": act_h,
+            }
+        )
 
     raw_updated = store.get("updated_at", "")
     return {
@@ -617,7 +707,7 @@ def login():
 
         user, db_err = _get_user_by_email(email)
         if db_err:
-            flash("Koneksi database MySQL gagal. Pastikan MySQL di XAMPP sudah aktif.", "error")
+            flash(_db_error_message(), "error")
             return render_template("login.html", email=email, next_url=next_param or "")
 
         if not user or not check_password_hash(user["password_hash"], password):
@@ -706,14 +796,16 @@ def input_harian():
             return redirect(url_for("input_harian"))
 
         drafts = session.get("input_drafts", [])
-        drafts.append({
-            "tanggal": tanggal,
-            "jenis": jenis,
-            "line": line,
-            "nilai": nilai,
-            "keterangan": keterangan,
-            "by": session.get("user_email"),
-        })
+        drafts.append(
+            {
+                "tanggal": tanggal,
+                "jenis": jenis,
+                "line": line,
+                "nilai": nilai,
+                "keterangan": keterangan,
+                "by": session.get("user_email"),
+            }
+        )
         session["input_drafts"] = drafts
         flash(f"Draft {jenis} Line {line} ({tanggal}): {nilai:g} tersimpan.", "success")
         return redirect(url_for("input_harian"))
@@ -797,10 +889,11 @@ def admin_live_pulse():
         json_store["updated_at"] = now_str
         _save_pulse_store(json_store)
 
+        db_label = "PostgreSQL/Supabase" if USE_POSTGRES else "MySQL"
         if saved_db:
-            flash(f"Data Line {line_code} ({tanggal_str}, {shift}, Jam {jam_ke}) tersimpan ke MySQL.", "success")
+            flash(f"Data Line {line_code} ({tanggal_str}, {shift}, Jam {jam_ke}) tersimpan ke {db_label}.", "success")
         else:
-            flash(f"MySQL gagal menyimpan; cek log terminal. Data Line {line_code} disimpan ke cadangan JSON.", "error")
+            flash(f"{db_label} gagal menyimpan; cek log. Data Line {line_code} disimpan ke cadangan JSON.", "error")
         return redirect(url_for("admin_live_pulse", date=tanggal_str))
 
     selected_date = _normalize_date(request.args.get("date"))
@@ -836,20 +929,22 @@ def admin_live_pulse():
 def api_live_pulse():
     selected_date = _normalize_date(request.args.get("date"))
     payload = build_live_pulse_payload(selected_date)
-    return jsonify({
-        "tanggal": selected_date,
-        "kpi": {
-            "plan_per_day": payload["kpi"].get("plan_per_day", 0),
-            "act_per_day": payload["kpi"].get("act_per_day", 0),
+    return jsonify(
+        {
+            "tanggal": selected_date,
+            "kpi": {
+                "plan_per_day": payload["kpi"].get("plan_per_day", 0),
+                "act_per_day": payload["kpi"].get("act_per_day", 0),
+                "updated_at": payload["updated_at"],
+            },
+            "schedules": payload["schedules"],
+            "hourly": payload["hourly"],
+            "hourly_variance": payload["hourly_variance"],
             "updated_at": payload["updated_at"],
-        },
-        "schedules": payload["schedules"],
-        "hourly": payload["hourly"],
-        "hourly_variance": payload["hourly_variance"],
-        "updated_at": payload["updated_at"],
-        "updated_at_label": payload["updated_at_label"],
-        "excel_updated_at": _get_excel_updated_at(),
-    })
+            "updated_at_label": payload["updated_at_label"],
+            "excel_updated_at": _get_excel_updated_at(),
+        }
+    )
 
 
 @app.route("/live-pulse")
@@ -870,97 +965,38 @@ def live_pulse():
 
 # ________________Weekly-shipment_________________
 
+
 @app.route("/weekly-shipment")
 def weekly_shipment():
     return render_template("weekly_shipment.html")
 
 
 @app.route("/api/weekly-shipment", methods=["GET"])
-def api_weekly_shipment_get():
-    conn = get_db_conn()
+def api_weekly_shipment():
     try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT * FROM weekly_shipment_data ORDER BY week_no ASC")
-            rows = cur.fetchall()
-            cur.execute("SELECT * FROM weekly_shipment_settings WHERE id = 1")
-            stg = cur.fetchone() or {}
-    finally:
-        conn.close()
-
-    w = [
-        {
-            "sew": [r["sew_plan"], r["sew_actual"]],
-            "tra": [r["tra_plan"], r["tra_actual"]],
-            "pol": [r["pol_plan"], r["pol_actual"]],
-            "shp": [r["shp_plan"], r["shp_actual"]],
-        }
-        for r in rows
-    ]
-    return jsonify({
-        "w": w,
-        "lim": [
-            stg.get("lim_sew_tra", 5000),
-            stg.get("lim_tra_pol", 5000),
-            stg.get("lim_pol_shp", 4000),
-        ],
-        "upd": stg.get("upd_label", "16 Dec 2026 20:00"),
-    })
-
-
-@app.route("/api/weekly-shipment", methods=["POST"])
-def api_weekly_shipment_save():
-    data = request.get_json(force=True) or {}
-    weeks = data.get("w", [])
-    lim = data.get("lim", [5000, 5000, 4000])
-    upd = str(data.get("upd") or datetime.now(WIB).strftime("%d %b %Y %H:%M"))[:100]
-
-    conn = get_db_conn()
-    try:
-        with conn.cursor() as cur:
-            for idx, row in enumerate(weeks, start=1):
-                sew = row.get("sew", [0, 0])
-                tra = row.get("tra", [0, 0])
-                pol = row.get("pol", [0, 0])
-                shp = row.get("shp", [0, 0])
+        conn = get_db_conn()
+        try:
+            with conn.cursor() as cur:
                 cur.execute(
                     """
-                    REPLACE INTO weekly_shipment_data
-                        (week_no, sew_plan, sew_actual, tra_plan, tra_actual, pol_plan, pol_actual, shp_plan, shp_actual)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (
-                        idx,
-                        _num(sew[0] if len(sew) > 0 else 0),
-                        _num(sew[1] if len(sew) > 1 else 0),
-                        _num(tra[0] if len(tra) > 0 else 0),
-                        _num(tra[1] if len(tra) > 1 else 0),
-                        _num(pol[0] if len(pol) > 0 else 0),
-                        _num(pol[1] if len(pol) > 1 else 0),
-                        _num(shp[0] if len(shp) > 0 else 0),
-                        _num(shp[1] if len(shp) > 1 else 0),
-                    ),
+                    SELECT week_no, sew_plan, sew_actual, tra_plan, tra_actual,
+                           pol_plan, pol_actual, shp_plan, shp_actual, updated_at
+                    FROM weekly_shipment_data
+                    ORDER BY week_no ASC
+                    """
                 )
-            cur.execute(
-                """
-                REPLACE INTO weekly_shipment_settings
-                    (id, lim_sew_tra, lim_tra_pol, lim_pol_shp, upd_label)
-                VALUES (1, %s, %s, %s, %s)
-                """,
-                (
-                    int(_num(lim[0] if len(lim) > 0 else 5000, 5000)),
-                    int(_num(lim[1] if len(lim) > 1 else 5000, 5000)),
-                    int(_num(lim[2] if len(lim) > 2 else 4000, 4000)),
-                    upd,
-                ),
-            )
-        conn.commit()
-        return jsonify({"ok": True, "upd": upd})
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-
-
-if __name__ == "__main__":
-    app.run(debug=True)
+                weeks = cur.fetchall()
+                cur.execute(
+                    """
+                    SELECT id, lim_sew_tra, lim_tra_pol, lim_pol_shp, upd_label, updated_at
+                    FROM weekly_shipment_settings
+                    WHERE id = 1
+                    """
+                )
+                settings = cur.fetchone()
+        finally:
+            conn.close()
+        return jsonify({"ok": True, "weeks": weeks, "settings": settings})
+    except Exception as exc:
+        app.logger.warning("Weekly shipment load failed: %s", exc)
+        return jsonify({"ok": False, "error": str(exc)}), 500
