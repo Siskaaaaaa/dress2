@@ -779,6 +779,56 @@ def input_harian():
     data = load_excel_dashboard()
 
     if request.method == "POST":
+        excel_file = request.files.get("excel_file") or request.files.get("file")
+        if excel_file and excel_file.filename:
+            if not excel_file.filename.lower().endswith(".xlsx"):
+                flash("Format file harus .xlsx.", "error")
+                return redirect(url_for("input_harian"))
+
+            try:
+                wb = openpyxl.load_workbook(excel_file.stream, data_only=True)
+                try:
+                    ws = wb.active
+                    imported_rows = []
+                    for r_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+                        if not row or all(v is None for v in row):
+                            continue
+                        imported_rows.append(
+                            {
+                                "row": r_idx,
+                                "line": str(row[0] or "").strip(),
+                                "jenis": str(row[1] or "ACTUAL").strip().upper(),
+                                "nilai": _num(row[2] if len(row) > 2 else None, 0.0),
+                                "keterangan": str(row[3] or "").strip() if len(row) > 3 else "",
+                                "by": session.get("user_email"),
+                            }
+                        )
+                finally:
+                    wb.close()
+            except Exception as exc:
+                app.logger.warning("Excel upload parse failed: %s", exc)
+                flash(f"Gagal membaca file Excel: {exc}", "error")
+                return redirect(url_for("input_harian"))
+
+            drafts = session.get("input_drafts", [])
+            for item in imported_rows:
+                drafts.append(
+                    {
+                        "tanggal": _normalize_date(request.form.get("tanggal")),
+                        "jenis": item["jenis"] if item["jenis"] in {"ACTUAL", "LOADING", "JAM", "PLAN"} else "ACTUAL",
+                        "line": item["line"] or f"Row {item['row']}",
+                        "nilai": item["nilai"],
+                        "keterangan": item["keterangan"] or f"Import {excel_file.filename}",
+                        "by": item["by"],
+                    }
+                )
+            session["input_drafts"] = drafts
+            flash(
+                f"Berhasil memproses {len(imported_rows)} baris dari {excel_file.filename}.",
+                "success",
+            )
+            return redirect(url_for("input_harian"))
+
         tanggal = request.form.get("tanggal", "").strip()
         jenis = request.form.get("jenis", "ACTUAL").strip().upper()
         line = request.form.get("line", "").strip()
