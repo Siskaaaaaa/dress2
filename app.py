@@ -18,8 +18,13 @@ except ImportError:  # pragma: no cover
     pymysql = None
     DictCursor = None
 
+IS_VERCEL = os.environ.get("VERCEL", "").lower() in {"1", "true"}
+
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-secret-key-ganti-di-production")
+SECRET_KEY = os.environ.get("FLASK_SECRET_KEY") or os.environ.get("SECRET_KEY")
+if IS_VERCEL and not SECRET_KEY:
+    raise RuntimeError("FLASK_SECRET_KEY wajib diatur pada Environment Variables Vercel.")
+app.secret_key = SECRET_KEY or "dev-secret-key-untuk-lokal-saja"
 app.permanent_session_lifetime = timedelta(hours=12)
 
 BASE_DIR = os.path.dirname(__file__)
@@ -30,7 +35,11 @@ EXCEL_PATH = os.path.join(
 STORE_PATH = os.path.join(app.instance_path, "live_pulse_store.json")
 WIB = ZoneInfo("Asia/Jakarta")
 
-DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
+DATABASE_URL = (
+    os.environ.get("DATABASE_URL")
+    or os.environ.get("SUPABASE_DB_URL")
+    or ""
+).strip()
 USE_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 if USE_POSTGRES and DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://") :]
@@ -108,12 +117,19 @@ def _is_safe_url(target: str | None) -> bool:
 
 def get_db_conn():
     if USE_POSTGRES:
+        db_url = DATABASE_URL
+        if "sslmode=" not in db_url:
+            db_url += ("&" if "?" in db_url else "?") + "sslmode=require"
         return psycopg.connect(
-            DATABASE_URL,
+            db_url,
             row_factory=dict_row,
             autocommit=False,
-            connect_timeout=5,
+            connect_timeout=10,
             prepare_threshold=None,
+        )
+    if IS_VERCEL:
+        raise RuntimeError(
+            "DATABASE_URL PostgreSQL Supabase belum diatur pada Environment Variables Vercel."
         )
     if pymysql is None:
         raise RuntimeError("pymysql tidak terpasang dan DATABASE_URL belum diatur.")
@@ -145,7 +161,7 @@ def _get_user_by_email(email: str) -> tuple[dict | None, str | None]:
 
 
 def _load_pulse_store() -> dict:
-    if not os.path.exists(STORE_PATH):
+    if IS_VERCEL or not os.path.exists(STORE_PATH):
         return {"schedules": {}, "hourly": [], "updated_at": ""}
     try:
         with open(STORE_PATH, "r", encoding="utf-8") as f:
@@ -161,6 +177,8 @@ def _load_pulse_store() -> dict:
 
 
 def _save_pulse_store(data: dict) -> None:
+    if IS_VERCEL:
+        return
     try:
         os.makedirs(os.path.dirname(STORE_PATH), exist_ok=True)
         tmp_path = f"{STORE_PATH}.tmp"
@@ -391,6 +409,8 @@ def get_pulse_data(tanggal: str | None = None) -> dict:
     db_data = _load_pulse_from_db(target_date)
     if db_data is not None:
         return db_data
+    if IS_VERCEL:
+        return {"schedules": {}, "hourly": [], "updated_at": ""}
     return _load_pulse_store_by_date(target_date)
 
 
@@ -1005,17 +1025,23 @@ def input_page():
         }
 
         saved_db = _save_pulse_to_db(schedule, hourly_entry) if line_code else False
-        store = _load_pulse_store()
-        if line_code:
-            store.setdefault("schedules", {})[_norm_key(line_code, shift)] = schedule
-            store.setdefault("hourly", []).append(hourly_entry)
-            store["updated_at"] = now_str
-            _save_pulse_store(store)
 
         if saved_db:
             flash("Data berhasil disimpan ke database.", "success")
+        elif IS_VERCEL:
+            flash(
+                "Data belum tersimpan. Periksa koneksi DATABASE_URL dan tabel Supabase.",
+                "error",
+            )
         else:
+            store = _load_pulse_store()
+            if line_code:
+                store.setdefault("schedules", {})[_norm_key(line_code, shift)] = schedule
+                store.setdefault("hourly", []).append(hourly_entry)
+                store["updated_at"] = now_str
+                _save_pulse_store(store)
             flash("Data tersimpan ke cache lokal (DB tidak tersedia).", "success")
+
         return redirect(url_for("live_pulse", tanggal=tanggal))
 
     payload = build_live_pulse_payload(tanggal)
