@@ -39,10 +39,9 @@
           <span>Dashboard</span>
         </a>
 
-        {% set live_pulse_href = url_for('live_pulse') if 'live_pulse' in app.view_functions else url_for('dashboard') %}
         <a
           class="d2-ref-link {{ 'is-active' if ep == 'live_pulse' else '' }}"
-          href="{{ live_pulse_href }}"
+          href="{{ url_for('live_pulse') }}"
           {% if ep == 'live_pulse' %}aria-current="page"{% endif %}
         >
           <span aria-hidden="true">⚡</span>
