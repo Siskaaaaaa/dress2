@@ -145,8 +145,9 @@
         <div class="kpi-icon">📊</div>
         <div class="kpi-text">
           {% set variance = kpi.get('variance', 0) | int %}
+          {% set var_cls = 'text-danger' if variance < 0 else 'text-success' %}
           <p class="kpi-highlight" id="kpiVarianceText">
-            Actual is <span class="text-danger">{{ "{:+,}".format(variance) }}</span> pcs vs plan
+            Actual is <span class="{{ var_cls }}">{{ "{:+,}".format(variance) }}</span> pcs vs plan
           </p>
         </div>
       </div>
@@ -187,6 +188,13 @@
     (() => {
       const initialPerf = JSON.parse(document.getElementById('weeklyPerfData')?.textContent || '{}');
       const chartData = initialPerf.chart || {};
+
+      const escapeHtml = (v) =>
+        String(v ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
 
       const cumCtx = document.getElementById('cumulativeChart')?.getContext('2d');
       const avgCtx = document.getElementById('averageChart')?.getContext('2d');
@@ -267,6 +275,7 @@
       const viewEl = document.getElementById('filterView');
       const subtitleEl = document.querySelector('.hero-subtitle');
       const tbodyEl = document.querySelector('#cardSummary tbody');
+      const refreshBtn = document.getElementById('btnRefresh');
 
       const fmt = (n) => Number(n ?? 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
@@ -305,7 +314,7 @@
           tbodyEl.innerHTML = p.rows.length
             ? p.rows.map((r) => `
                 <tr>
-                  <td class="week-col">${r.week_label}</td>
+                  <td class="week-col">${escapeHtml(r.week_label)}</td>
                   <td>${fmt(r.weekly_plan)}</td>
                   <td>${r.weekly_actual === null || r.weekly_actual === undefined ? '-' : fmt(r.weekly_actual)}</td>
                   <td>${fmt(r.cumm_plan)}</td>
@@ -324,10 +333,11 @@
           if (varEl) {
             const v = Number(p.kpi.variance ?? 0);
             const sign = v >= 0 ? '+' : '';
-            varEl.innerHTML = `Actual is <span class="text-danger">${sign}${fmt(v)}</span> pcs vs plan`;
+            const cls = v < 0 ? 'text-danger' : 'text-success';
+            varEl.innerHTML = `Actual is <span class="${cls}">${sign}${fmt(v)}</span> pcs vs plan`;
           }
           if (trendEl) {
-            trendEl.innerHTML = `<strong>Trend:</strong> ${p.kpi.trend_text || '-'}<br />Attention: ${p.kpi.attention_text || '-'}`;
+            trendEl.innerHTML = `<strong>Trend:</strong> ${escapeHtml(p.kpi.trend_text || '-')}<br />Attention: ${escapeHtml(p.kpi.attention_text || '-')}`;
           }
           if (badgeEl) badgeEl.textContent = p.kpi.source_badge || 'SUPABASE DB';
         }
@@ -345,9 +355,19 @@
           history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
         }
 
-        const res = await fetch(`/api/weekly-performance?${params.toString()}`, { cache: 'no-store' });
-        if (res.ok) {
+        if (refreshBtn) refreshBtn.disabled = true;
+        try {
+          const res = await fetch(`/api/weekly-performance?${params.toString()}`, { cache: 'no-store' });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
           applyPayload(await res.json());
+        } catch (err) {
+          console.error('Gagal memuat data weekly performance:', err);
+          const badgeEl = document.getElementById('sourceBadge');
+          if (badgeEl) badgeEl.textContent = 'SYNC ERROR';
+        } finally {
+          if (refreshBtn) refreshBtn.disabled = false;
         }
       };
 
@@ -360,7 +380,7 @@
         scrollToViewSection(viewEl.value);
       });
 
-      document.getElementById('btnRefresh')?.addEventListener('click', () => fetchFiltered(true));
+      refreshBtn?.addEventListener('click', () => fetchFiltered(true));
 
       window.toggleFullScreen = () => {
         if (!document.fullscreenElement) {
