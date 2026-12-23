@@ -23,7 +23,7 @@ IS_VERCEL = os.environ.get("VERCEL", "").lower() in {"1", "true"}
 app = Flask(__name__)
 SECRET_KEY = os.environ.get("FLASK_SECRET_KEY") or os.environ.get("SECRET_KEY")
 if IS_VERCEL and not SECRET_KEY:
-    raise RuntimeError("FLASK_SECRET_KEY wajib diatur pada Environment Variables Vercel.")
+    app.logger.warning("FLASK_SECRET_KEY belum diatur di Vercel; memakai fallback sementara.")
 app.secret_key = SECRET_KEY or "dev-secret-key-untuk-lokal-saja"
 app.permanent_session_lifetime = timedelta(hours=12)
 
