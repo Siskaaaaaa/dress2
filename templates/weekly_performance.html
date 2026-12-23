@@ -1,0 +1,374 @@
+{% extends "base.html" %}
+
+{% block title %}Weekly Production Performance{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/weekly_performance.css') }}?v=20261223b">
+{% endblock %}
+
+{% block content %}
+  {% set filters = perf.filters if perf and perf.filters else {} %}
+  {% set kpi = perf.kpi if perf and perf.kpi else {} %}
+  {% set rows = perf.rows if perf and perf.rows else [] %}
+  {% set active_month = filters.get('month', 'December 2026') %}
+  {% set active_dept = filters.get('department', 'Dress 2') %}
+  {% set active_line = filters.get('line', 'all') %}
+  {% set active_view = filters.get('view', 'weekly') %}
+
+  <div class="dashboard-container">
+
+    <!-- Top Header & Filter Bar -->
+    <header class="page-hero">
+      <div class="hero-top">
+        <div class="hero-badge-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19h16"></path>
+            <path d="M6 19v-4h6l2-6h4v10"></path>
+            <path d="M10 15V6h6v3"></path>
+            <circle cx="17" cy="12" r="1"></circle>
+          </svg>
+        </div>
+
+        <div class="hero-title-group">
+          <h1>WEEKLY PRODUCTION PERFORMANCE</h1>
+          <p class="hero-subtitle">
+            {{ active_dept | upper }} | INDUSTRIAL ENGINEERING | {{ active_month | upper }}
+          </p>
+        </div>
+      </div>
+
+      <div class="filter-grid" role="region" aria-label="Filter laporan">
+        <label class="filter-card" for="filterMonth">
+          <span class="filter-label">Month</span>
+          <select id="filterMonth" class="filter-select">
+            <option value="December 2026" {% if active_month == 'December 2026' %}selected{% endif %}>December 2026</option>
+            <option value="November 2026" {% if active_month == 'November 2026' %}selected{% endif %}>November 2026</option>
+          </select>
+        </label>
+
+        <label class="filter-card" for="filterDepartment">
+          <span class="filter-label">Department</span>
+          <select id="filterDepartment" class="filter-select">
+            <option value="Dress 2" {% if active_dept == 'Dress 2' %}selected{% endif %}>Dress 2</option>
+            <option value="Dress 1" {% if active_dept == 'Dress 1' %}selected{% endif %}>Dress 1</option>
+          </select>
+        </label>
+
+        <label class="filter-card" for="filterLine">
+          <span class="filter-label">Line</span>
+          <select id="filterLine" class="filter-select">
+            <option value="all" {% if active_line == 'all' %}selected{% endif %}>All lines</option>
+            <option value="line-1" {% if active_line == 'line-1' %}selected{% endif %}>Line 1</option>
+            <option value="line-2" {% if active_line == 'line-2' %}selected{% endif %}>Line 2</option>
+            <option value="line-3" {% if active_line == 'line-3' %}selected{% endif %}>Line 3</option>
+          </select>
+        </label>
+
+        <label class="filter-card" for="filterView">
+          <span class="filter-label">View</span>
+          <select id="filterView" class="filter-select">
+            <option value="weekly" {% if active_view == 'weekly' %}selected{% endif %}>Weekly</option>
+            <option value="cumulative" {% if active_view == 'cumulative' %}selected{% endif %}>Cumulative</option>
+            <option value="average" {% if active_view == 'average' %}selected{% endif %}>Daily Average</option>
+          </select>
+        </label>
+      </div>
+    </header>
+
+    <!-- Card 1: Cumulative Plan vs Actual -->
+    <section class="card" id="cardCumulative">
+      <div class="card-header">
+        <span class="header-icon">📈</span>
+        <h2>CUMULATIVE PLAN vs CUMULATIVE ACTUAL</h2>
+      </div>
+      <div class="card-body chart-wrapper">
+        <canvas id="cumulativeChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Card 2: Weekly Average Plan vs Actual -->
+    <section class="card" id="cardAverage">
+      <div class="card-header">
+        <span class="header-icon">📊</span>
+        <h2>WEEKLY AVERAGE PLAN vs ACTUAL</h2>
+      </div>
+      <div class="card-body chart-wrapper">
+        <canvas id="averageChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Card 3: Weekly Performance Summary Table -->
+    <section class="card" id="cardSummary">
+      <div class="card-header">
+        <span class="header-icon">📋</span>
+        <h2>WEEKLY PERFORMANCE SUMMARY</h2>
+      </div>
+      <div class="card-body table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>WEEK</th>
+              <th>WEEKLY PLAN</th>
+              <th>WEEKLY ACTUAL</th>
+              <th>CUMM. PLAN</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+            <tr>
+              <td class="week-col">{{ r.week_label }}</td>
+              <td>{{ "{:,.0f}".format(r.weekly_plan | default(0)) }}</td>
+              <td>{{ "{:,.0f}".format(r.weekly_actual) if r.weekly_actual is not none else "-" }}</td>
+              <td>{{ "{:,.0f}".format(r.cumm_plan | default(0)) }}</td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="4">Belum ada data mingguan.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Card 4: Insights / Summary KPI -->
+    <section class="kpi-card">
+      <div class="kpi-item">
+        <div class="kpi-icon">💡</div>
+        <div class="kpi-text">
+          <span class="kpi-label">Overall achievement</span>
+          <span class="kpi-value" id="kpiAchievement">{{ kpi.get('achievement_pct', 0) }}%</span>
+        </div>
+      </div>
+
+      <div class="kpi-item">
+        <div class="kpi-icon">📊</div>
+        <div class="kpi-text">
+          {% set variance = kpi.get('variance', 0) | int %}
+          <p class="kpi-highlight" id="kpiVarianceText">
+            Actual is <span class="text-danger">{{ "{:+,}".format(variance) }}</span> pcs vs plan
+          </p>
+        </div>
+      </div>
+
+      <div class="kpi-item">
+        <div class="kpi-icon">🔍</div>
+        <div class="kpi-text">
+          <p class="kpi-desc" id="kpiTrendText">
+            <strong>Trend:</strong> {{ kpi.get('trend_text', '-') }}<br />
+            Attention: {{ kpi.get('attention_text', '-') }}
+          </p>
+        </div>
+      </div>
+
+      <div class="source-badge" id="sourceBadge">
+        {{ kpi.get('source_badge', 'SUPABASE DB') }}
+      </div>
+    </section>
+
+    <!-- Action Buttons -->
+    <div class="action-bar">
+      <button type="button" class="btn btn-outline" id="btnRefresh">↻ Refresh</button>
+      <button type="button" class="btn btn-primary" onclick="alert('Fitur upload Excel siap dihubungkan ke backend!')">
+        UPLOAD EXCEL DATA
+      </button>
+      <button type="button" class="btn btn-outline" onclick="alert('Export Excel')">Export Excel</button>
+      <button type="button" class="btn btn-outline" onclick="window.print()">Download PDF</button>
+      <button type="button" class="btn btn-outline" onclick="toggleFullScreen()">Full screen</button>
+    </div>
+
+  </div>
+{% endblock %}
+
+{% block extra_scripts %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script id="weeklyPerfData" type="application/json">{{ perf | tojson }}</script>
+  <script>
+    (() => {
+      const initialPerf = JSON.parse(document.getElementById('weeklyPerfData')?.textContent || '{}');
+      const chartData = initialPerf.chart || {};
+
+      const cumCtx = document.getElementById('cumulativeChart')?.getContext('2d');
+      const avgCtx = document.getElementById('averageChart')?.getContext('2d');
+
+      const cumChart = cumCtx ? new Chart(cumCtx, {
+        type: 'line',
+        data: {
+          labels: chartData.labels || [],
+          datasets: [
+            {
+              label: 'Plan',
+              data: chartData.cumm_plan || [],
+              borderColor: '#f59e0b',
+              backgroundColor: '#f59e0b',
+              borderWidth: 3,
+              pointRadius: 5,
+              tension: 0
+            },
+            {
+              label: 'Actual',
+              data: chartData.cumm_actual || [],
+              borderColor: '#00897b',
+              backgroundColor: '#00897b',
+              borderWidth: 3,
+              pointRadius: 5,
+              tension: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom' } },
+          scales: {
+            y: {
+              beginAtZero: true,
+              title: { display: true, text: 'Quantity (pcs)', font: { weight: 'bold' } }
+            }
+          }
+        }
+      }) : null;
+
+      const avgChart = avgCtx ? new Chart(avgCtx, {
+        type: 'bar',
+        data: {
+          labels: chartData.labels || [],
+          datasets: [
+            {
+              label: 'Plan',
+              data: chartData.avg_plan || [],
+              backgroundColor: '#f59e0b',
+              borderRadius: 4
+            },
+            {
+              label: 'Actual',
+              data: chartData.avg_actual || [],
+              backgroundColor: '#00897b',
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom' } },
+          scales: {
+            y: {
+              beginAtZero: true,
+              title: { display: true, text: 'Average Qty per Day (pcs)', font: { weight: 'bold' } }
+            }
+          }
+        }
+      }) : null;
+
+      const monthEl = document.getElementById('filterMonth');
+      const deptEl = document.getElementById('filterDepartment');
+      const lineEl = document.getElementById('filterLine');
+      const viewEl = document.getElementById('filterView');
+      const subtitleEl = document.querySelector('.hero-subtitle');
+      const tbodyEl = document.querySelector('#cardSummary tbody');
+
+      const fmt = (n) => Number(n ?? 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+
+      const scrollToViewSection = (viewVal) => {
+        const targetId =
+          viewVal === 'cumulative' ? 'cardCumulative'
+          : viewVal === 'average' ? 'cardAverage'
+          : null;
+        if (targetId) {
+          document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      };
+
+      const applyPayload = (p) => {
+        if (!p) return;
+
+        if (subtitleEl && p.filters) {
+          subtitleEl.textContent = `${String(p.filters.department || '').toUpperCase()} | INDUSTRIAL ENGINEERING | ${String(p.filters.month || '').toUpperCase()}`;
+        }
+
+        if (cumChart && p.chart) {
+          cumChart.data.labels = p.chart.labels || [];
+          cumChart.data.datasets[0].data = p.chart.cumm_plan || [];
+          cumChart.data.datasets[1].data = p.chart.cumm_actual || [];
+          cumChart.update();
+        }
+
+        if (avgChart && p.chart) {
+          avgChart.data.labels = p.chart.labels || [];
+          avgChart.data.datasets[0].data = p.chart.avg_plan || [];
+          avgChart.data.datasets[1].data = p.chart.avg_actual || [];
+          avgChart.update();
+        }
+
+        if (tbodyEl && Array.isArray(p.rows)) {
+          tbodyEl.innerHTML = p.rows.length
+            ? p.rows.map((r) => `
+                <tr>
+                  <td class="week-col">${r.week_label}</td>
+                  <td>${fmt(r.weekly_plan)}</td>
+                  <td>${r.weekly_actual === null || r.weekly_actual === undefined ? '-' : fmt(r.weekly_actual)}</td>
+                  <td>${fmt(r.cumm_plan)}</td>
+                </tr>
+              `).join('')
+            : '<tr><td colspan="4">Belum ada data mingguan.</td></tr>';
+        }
+
+        if (p.kpi) {
+          const achEl = document.getElementById('kpiAchievement');
+          const varEl = document.getElementById('kpiVarianceText');
+          const trendEl = document.getElementById('kpiTrendText');
+          const badgeEl = document.getElementById('sourceBadge');
+
+          if (achEl) achEl.textContent = `${p.kpi.achievement_pct ?? 0}%`;
+          if (varEl) {
+            const v = Number(p.kpi.variance ?? 0);
+            const sign = v >= 0 ? '+' : '';
+            varEl.innerHTML = `Actual is <span class="text-danger">${sign}${fmt(v)}</span> pcs vs plan`;
+          }
+          if (trendEl) {
+            trendEl.innerHTML = `<strong>Trend:</strong> ${p.kpi.trend_text || '-'}<br />Attention: ${p.kpi.attention_text || '-'}`;
+          }
+          if (badgeEl) badgeEl.textContent = p.kpi.source_badge || 'SUPABASE DB';
+        }
+      };
+
+      const fetchFiltered = async (syncUrl = true) => {
+        const params = new URLSearchParams({
+          month: monthEl?.value || 'December 2026',
+          department: deptEl?.value || 'Dress 2',
+          line: lineEl?.value || 'all',
+          view: viewEl?.value || 'weekly',
+        });
+
+        if (syncUrl) {
+          history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+        }
+
+        const res = await fetch(`/api/weekly-performance?${params.toString()}`, { cache: 'no-store' });
+        if (res.ok) {
+          applyPayload(await res.json());
+        }
+      };
+
+      [monthEl, deptEl, lineEl].forEach((el) => {
+        el?.addEventListener('change', () => fetchFiltered(true));
+      });
+
+      viewEl?.addEventListener('change', () => {
+        fetchFiltered(true);
+        scrollToViewSection(viewEl.value);
+      });
+
+      document.getElementById('btnRefresh')?.addEventListener('click', () => fetchFiltered(true));
+
+      window.toggleFullScreen = () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      };
+    })();
+  </script>
+{% endblock %}

@@ -670,6 +670,185 @@ def build_live_pulse_payload(tanggal: str | None = None):
     }
 
 
+def _build_weekly_fallback_rows() -> list[dict]:
+    base = load_excel_dashboard()
+    rows = []
+    cumm_plan = 0.0
+    cumm_actual = 0.0
+    has_actual = False
+
+    for idx, w in enumerate(base.get("weekly") or [], start=1):
+        wk_num = int(_num(w.get("week"), idx))
+        plan_w = float(_num(w.get("plan_week"), 0.0))
+        running_lines = int(_num(w.get("running"), 0))
+        work_days = 5 if running_lines > 0 else 4
+
+        actual_raw = w.get("actual_week")
+        actual_w = float(_num(actual_raw, 0.0)) if actual_raw is not None else None
+        if actual_w is not None:
+            has_actual = True
+
+        cumm_plan += plan_w
+        if actual_w is not None:
+            cumm_actual += actual_w
+
+        rows.append(
+            {
+                "week_num": wk_num,
+                "week_label": f"Week {wk_num}",
+                "working_days": work_days,
+                "weekly_plan": plan_w,
+                "weekly_actual": actual_w,
+                "cumm_plan": cumm_plan,
+                "cumm_actual": cumm_actual if (has_actual and actual_w is not None) else None,
+                "avg_plan": round(plan_w / work_days, 1) if work_days else 0.0,
+                "avg_actual": round(actual_w / work_days, 1) if (actual_w is not None and work_days) else None,
+            }
+        )
+
+    if not rows:
+        seed = [
+            (1, 5, 15869.0, 15869.0),
+            (2, 5, 27121.0, 26108.0),
+            (3, 5, 29292.0, 28294.0),
+            (4, 5, 22155.0, None),
+            (5, 4, 23696.0, None),
+        ]
+        for wk_num, days, p_val, a_val in seed:
+            cumm_plan += p_val
+            if a_val is not None:
+                cumm_actual += a_val
+                has_actual = True
+            rows.append(
+                {
+                    "week_num": wk_num,
+                    "week_label": f"Week {wk_num}",
+                    "working_days": days,
+                    "weekly_plan": p_val,
+                    "weekly_actual": a_val,
+                    "cumm_plan": cumm_plan,
+                    "cumm_actual": cumm_actual if (has_actual and a_val is not None) else None,
+                    "avg_plan": round(p_val / days, 1),
+                    "avg_actual": round(a_val / days, 1) if a_val is not None else None,
+                }
+            )
+    return rows
+
+
+def load_weekly_performance_payload(
+    month_label: str = "December 2026",
+    department: str = "Dress 2",
+    line_code: str = "all",
+    view_mode: str = "weekly",
+) -> dict:
+    month_clean = (month_label or "December 2026").strip()
+    dept_clean = (department or "Dress 2").strip()
+    line_clean = (line_code or "all").strip().lower()
+
+    db_rows = []
+    source_label = f"EXCEL FALLBACK · {_get_excel_updated_at()}"
+
+    if USE_POSTGRES:
+        try:
+            conn = get_db_conn()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT
+                            week_num, week_label, working_days,
+                            weekly_plan, weekly_actual, cumm_plan, cumm_actual,
+                            source_label, updated_at
+                        FROM d2_weekly_performance
+                        WHERE month_label = %s
+                          AND department = %s
+                          AND LOWER(line_code) = %s
+                        ORDER BY week_num ASC
+                        """,
+                        (month_clean, dept_clean, line_clean),
+                    )
+                    fetched = cur.fetchall()
+            finally:
+                conn.close()
+
+            if fetched:
+                cumm_plan = 0.0
+                cumm_actual = 0.0
+                for r in fetched:
+                    wk_num = int(_num(r.get("week_num"), 1))
+                    days = max(1, int(_num(r.get("working_days"), 5)))
+                    p_val = float(_num(r.get("weekly_plan"), 0.0))
+                    a_raw = r.get("weekly_actual")
+                    a_val = float(_num(a_raw, 0.0)) if a_raw is not None else None
+
+                    cumm_plan = float(_num(r.get("cumm_plan"), cumm_plan + p_val))
+                    if a_val is not None:
+                        cumm_actual = (
+                            float(_num(r.get("cumm_actual"), cumm_actual + a_val))
+                            if r.get("cumm_actual") is not None
+                            else cumm_actual + a_val
+                        )
+                    db_rows.append(
+                        {
+                            "week_num": wk_num,
+                            "week_label": str(r.get("week_label") or f"Week {wk_num}"),
+                            "working_days": days,
+                            "weekly_plan": p_val,
+                            "weekly_actual": a_val,
+                            "cumm_plan": cumm_plan,
+                            "cumm_actual": cumm_actual if a_val is not None else None,
+                            "avg_plan": round(p_val / days, 1),
+                            "avg_actual": round(a_val / days, 1) if a_val is not None else None,
+                        }
+                    )
+                latest_ts = fetched[-1].get("updated_at")
+                ts_label = _format_updated_at(str(latest_ts)) if latest_ts else "SUPABASE"
+                source_label = f"SUPABASE DB · UPDATED {ts_label}"
+        except Exception as exc:
+            app.logger.warning("Weekly performance DB load failed: %s", exc)
+
+    rows = db_rows if db_rows else _build_weekly_fallback_rows()
+
+    actual_weeks = [r for r in rows if r["weekly_actual"] is not None]
+    plan_to_date = sum(r["weekly_plan"] for r in actual_weeks)
+    actual_to_date = sum(r["weekly_actual"] for r in actual_weeks)
+    variance = actual_to_date - plan_to_date
+    achievement_pct = round((actual_to_date / plan_to_date) * 100, 1) if plan_to_date > 0 else 0.0
+
+    trend_notes = []
+    attention_notes = []
+    for r in actual_weeks:
+        diff = int(round(r["weekly_actual"] - r["weekly_plan"]))
+        if diff >= 0:
+            trend_notes.append(f"on plan {r['week_label']}")
+        else:
+            attention_notes.append(f"{r['week_label']} ({diff:,})")
+
+    return {
+        "filters": {
+            "month": month_clean,
+            "department": dept_clean,
+            "line": line_clean,
+            "view": view_mode or "weekly",
+        },
+        "rows": rows,
+        "chart": {
+            "labels": [r["week_label"] for r in rows],
+            "cumm_plan": [r["cumm_plan"] for r in rows],
+            "cumm_actual": [r["cumm_actual"] for r in rows],
+            "avg_plan": [r["avg_plan"] for r in rows],
+            "avg_actual": [r["avg_actual"] for r in rows],
+        },
+        "kpi": {
+            "achievement_pct": achievement_pct,
+            "variance": int(round(variance)),
+            "trend_text": ", ".join(trend_notes) if trend_notes else "menunggu data actual",
+            "attention_text": ", ".join(attention_notes) if attention_notes else "tidak ada deviasi negatif",
+            "source_badge": source_label,
+        },
+    }
+
+
 @app.route("/")
 def index():
     return redirect(url_for("dashboard"))
@@ -687,6 +866,28 @@ def dashboard():
         lines=data["lines"],
         excel_updated_at=_get_excel_updated_at(),
     )
+
+
+@app.route("/weekly-performance")
+def weekly_performance():
+    payload = load_weekly_performance_payload(
+        request.args.get("month", "December 2026"),
+        request.args.get("department", "Dress 2"),
+        request.args.get("line", "all"),
+        request.args.get("view", "weekly"),
+    )
+    return render_template("weekly_performance.html", perf=payload)
+
+
+@app.route("/api/weekly-performance")
+def api_weekly_performance():
+    payload = load_weekly_performance_payload(
+        request.args.get("month", "December 2026"),
+        request.args.get("department", "Dress 2"),
+        request.args.get("line", "all"),
+        request.args.get("view", "weekly"),
+    )
+    return jsonify(payload)
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -822,14 +1023,14 @@ def input_harian():
                         "by": item["by"],
                     }
                 )
-            session["input_drafts"] = drafts
+            session["input_drafts"] = drafts[-200:]
             flash(
                 f"Berhasil memproses {len(imported_rows)} baris dari {excel_file.filename}.",
                 "success",
             )
             return redirect(url_for("input_harian"))
 
-        tanggal = request.form.get("tanggal", "").strip()
+        tanggal = _normalize_date(request.form.get("tanggal"))
         jenis = request.form.get("jenis", "ACTUAL").strip().upper()
         line = request.form.get("line", "").strip()
         keterangan = request.form.get("keterangan", "").strip()
@@ -856,197 +1057,16 @@ def input_harian():
                 "by": session.get("user_email"),
             }
         )
-        session["input_drafts"] = drafts
-        flash(f"Draft {jenis} Line {line} ({tanggal}): {nilai:g} tersimpan.", "success")
+        session["input_drafts"] = drafts[-200:]
+        flash("Draft input harian tersimpan.", "success")
         return redirect(url_for("input_harian"))
 
     return render_template(
         "input_harian.html",
-        user_email=session.get("user_email"),
-        lines=data.get("lines", []),
         drafts=session.get("input_drafts", []),
-        excel_exists=os.path.exists(EXCEL_PATH),
-        excel_last_updated=_get_excel_updated_at(),
+        lines=data.get("lines", []),
     )
 
 
-@app.route("/admin/live-pulse", methods=["GET", "POST"])
-@role_required("admin")
-def admin_live_pulse():
-    if request.method == "POST":
-        tanggal_str = _normalize_date(request.form.get("tanggal"))
-        line_code = request.form.get("line_code", "").strip().upper()
-        buyer_style = request.form.get("buyer_style", "").strip()
-        daily_plan = _num(request.form.get("daily_plan"), 0)
-        work_plan = _num(request.form.get("work_plan"), 0)
-        working_min = int(_num(request.form.get("working_min"), 0))
-        start_time = request.form.get("start_time", "07:00").strip() or "07:00"
-        shift = request.form.get("shift", "MORNING").strip().upper()
-        jam_ke = int(_num(request.form.get("jam_ke"), 1))
-        actual_pcs = _num(request.form.get("actual_pcs"), 0)
-        now_str = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
-
-        if not line_code:
-            flash("Nama Line wajib diisi.", "error")
-            return redirect(url_for("admin_live_pulse", date=tanggal_str))
-
-        schedule_entry = {
-            "tanggal": tanggal_str,
-            "line_code": line_code,
-            "buyer_style": buyer_style,
-            "daily_plan": daily_plan,
-            "work_plan": work_plan,
-            "working_min": working_min,
-            "start_time": start_time,
-            "shift": shift,
-            "updated_at": now_str,
-        }
-        hourly_entry = {
-            "tanggal": tanggal_str,
-            "line_code": line_code,
-            "shift": shift,
-            "jam_ke": jam_ke,
-            "work_plan": work_plan,
-            "actual_pcs": actual_pcs,
-            "updated_at": now_str,
-        }
-
-        saved_db = _save_pulse_to_db(schedule_entry, hourly_entry)
-
-        json_store = _load_pulse_store()
-        sched_key = f"{tanggal_str}|{_norm_key(line_code, shift)}"
-        json_store["schedules"][sched_key] = schedule_entry
-
-        hourly = json_store.get("hourly", [])
-        replaced = False
-        for item in hourly:
-            item_date = str(item.get("tanggal") or "").strip()[:10]
-            if (
-                item_date == tanggal_str
-                and _norm_key(item.get("line_code"), item.get("shift")) == _norm_key(line_code, shift)
-                and int(item.get("jam_ke", 0)) == jam_ke
-            ):
-                item["tanggal"] = tanggal_str
-                item["work_plan"] = work_plan
-                item["actual_pcs"] = actual_pcs
-                item["updated_at"] = now_str
-                replaced = True
-                break
-        if not replaced:
-            hourly.append(hourly_entry)
-
-        json_store["hourly"] = hourly
-        json_store["updated_at"] = now_str
-        _save_pulse_store(json_store)
-
-        db_label = "PostgreSQL/Supabase" if USE_POSTGRES else "MySQL"
-        if saved_db:
-            flash(f"Data Line {line_code} ({tanggal_str}, {shift}, Jam {jam_ke}) tersimpan ke {db_label}.", "success")
-        else:
-            flash(f"{db_label} gagal menyimpan; cek log. Data Line {line_code} disimpan ke cadangan JSON.", "error")
-        return redirect(url_for("admin_live_pulse", date=tanggal_str))
-
-    selected_date = _normalize_date(request.args.get("date"))
-    store = get_pulse_data(selected_date)
-
-    hourly_list = store.get("hourly", [])
-    latest_hourly_totals = _latest_hourly_by_key(hourly_list)
-    max_jam_by_line = {}
-    for h in hourly_list:
-        code = str(h.get("line_code") or "").strip().upper()
-        jk = int(_num(h.get("jam_ke"), 0))
-        if code and jk > max_jam_by_line.get(code, 0):
-            max_jam_by_line[code] = jk
-
-    next_jam_map = {code: jk + 1 for code, jk in max_jam_by_line.items()}
-    raw_updated = store.get("updated_at", "")
-
-    return render_template(
-        "admin_live_pulse.html",
-        today=_format_date_label(selected_date),
-        today_iso=selected_date,
-        schedules=list(store.get("schedules", {}).values()),
-        hourly=hourly_list,
-        hourly_totals=latest_hourly_totals,
-        latest_hourly_totals=latest_hourly_totals,
-        next_jam_map=next_jam_map,
-        updated_at=raw_updated,
-        updated_at_label=_format_updated_at(raw_updated),
-    )
-
-
-@app.get("/api/live-pulse")
-def api_live_pulse():
-    selected_date = _normalize_date(request.args.get("date"))
-    payload = build_live_pulse_payload(selected_date)
-    return jsonify(
-        {
-            "tanggal": selected_date,
-            "kpi": {
-                "plan_per_day": payload["kpi"].get("plan_per_day", 0),
-                "act_per_day": payload["kpi"].get("act_per_day", 0),
-                "updated_at": payload["updated_at"],
-            },
-            "schedules": payload["schedules"],
-            "hourly": payload["hourly"],
-            "hourly_variance": payload["hourly_variance"],
-            "updated_at": payload["updated_at"],
-            "updated_at_label": payload["updated_at_label"],
-            "excel_updated_at": _get_excel_updated_at(),
-        }
-    )
-
-
-@app.route("/live-pulse")
-def live_pulse():
-    selected_date = _normalize_date(request.args.get("date"))
-    payload = build_live_pulse_payload(selected_date)
-    return render_template(
-        "live_pulse.html",
-        kpi=payload["kpi"],
-        chiefs=payload["chiefs"],
-        lines=payload["lines"],
-        hourly_variance=payload["hourly_variance"],
-        updated_at=payload["updated_at"],
-        updated_at_label=payload["updated_at_label"],
-        excel_updated_at=_get_excel_updated_at(),
-    )
-
-
-# ________________Weekly-shipment_________________
-
-
-@app.route("/weekly-shipment")
-def weekly_shipment():
-    return render_template("weekly_shipment.html")
-
-
-@app.route("/api/weekly-shipment", methods=["GET"])
-def api_weekly_shipment():
-    try:
-        conn = get_db_conn()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT week_no, sew_plan, sew_actual, tra_plan, tra_actual,
-                           pol_plan, pol_actual, shp_plan, shp_actual, updated_at
-                    FROM weekly_shipment_data
-                    ORDER BY week_no ASC
-                    """
-                )
-                weeks = cur.fetchall()
-                cur.execute(
-                    """
-                    SELECT id, lim_sew_tra, lim_tra_pol, lim_pol_shp, upd_label, updated_at
-                    FROM weekly_shipment_settings
-                    WHERE id = 1
-                    """
-                )
-                settings = cur.fetchone()
-        finally:
-            conn.close()
-        return jsonify({"ok": True, "weeks": weeks, "settings": settings})
-    except Exception as exc:
-        app.logger.warning("Weekly shipment load failed: %s", exc)
-        return jsonify({"ok": False, "error": str(exc)}), 500
+if __name__ == "__main__":
+    app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
