@@ -464,9 +464,13 @@ def load_excel_dashboard():
     if not os.path.exists(EXCEL_PATH):
         return fallback
 
-    wb = openpyxl.load_workbook(EXCEL_PATH, data_only=True)
+    wb = None
     try:
-        ws_d = wb["DASHBOARD"]
+        wb = openpyxl.load_workbook(EXCEL_PATH, data_only=True)
+        ws_d = wb["DASHBOARD"] if "DASHBOARD" in wb.sheetnames else None
+        if ws_d is None:
+            return fallback
+
         kpi = {
             "periode_label": "01 – 17 Des 2026",
             "no_of_line": _num(ws_d["F6"].value, 20),
@@ -483,40 +487,42 @@ def load_excel_dashboard():
             "mc_used_bulan": _num(ws_d["H6"].value, 13770),
         }
 
-        ws_w = wb["WEEKLY"]
         weekly = []
-        for r in range(6, 10):
-            wk = ws_w.cell(r, 2).value
-            if wk is None:
-                continue
-            start_dt = ws_w.cell(r, 3).value
-            end_dt = ws_w.cell(r, 4).value
-            weekly.append(
-                {
-                    "week": wk,
-                    "tgl_mulai": start_dt.strftime("%d %b") if isinstance(start_dt, datetime) else str(start_dt or ""),
-                    "tgl_akhir": end_dt.strftime("%d %b") if isinstance(end_dt, datetime) else str(end_dt or ""),
-                    "plan_week": _num(ws_w.cell(r, 6).value, 0),
-                    "start_up": int(_num(ws_w.cell(r, 8).value, 0)),
-                    "running": int(_num(ws_w.cell(r, 9).value, 0)),
-                    "off": int(_num(ws_w.cell(r, 10).value, 0)),
-                }
-            )
-
-        ws_t = wb["TREND"]
-        trend = []
-        for r in range(6, 33):
-            tgl = ws_t.cell(r, 2).value
-            act = ws_t.cell(r, 8).value
-            plan = ws_t.cell(r, 7).value
-            if tgl is not None and (act is not None or plan is not None):
-                trend.append(
+        if "WEEKLY" in wb.sheetnames:
+            ws_w = wb["WEEKLY"]
+            for r in range(6, 10):
+                wk = ws_w.cell(r, 2).value
+                if wk is None:
+                    continue
+                start_dt = ws_w.cell(r, 3).value
+                end_dt = ws_w.cell(r, 4).value
+                weekly.append(
                     {
-                        "tgl": int(_num(tgl, r - 5)),
-                        "plan": _num(plan, 0),
-                        "actual": _num(act, 0) if act is not None else None,
+                        "week": wk,
+                        "tgl_mulai": start_dt.strftime("%d %b") if isinstance(start_dt, datetime) else str(start_dt or ""),
+                        "tgl_akhir": end_dt.strftime("%d %b") if isinstance(end_dt, datetime) else str(end_dt or ""),
+                        "plan_week": _num(ws_w.cell(r, 6).value, 0),
+                        "start_up": int(_num(ws_w.cell(r, 8).value, 0)),
+                        "running": int(_num(ws_w.cell(r, 9).value, 0)),
+                        "off": int(_num(ws_w.cell(r, 10).value, 0)),
                     }
                 )
+
+        trend = []
+        if "TREND" in wb.sheetnames:
+            ws_t = wb["TREND"]
+            for r in range(6, 33):
+                tgl = ws_t.cell(r, 2).value
+                act = ws_t.cell(r, 8).value
+                plan = ws_t.cell(r, 7).value
+                if tgl is not None and (act is not None or plan is not None):
+                    trend.append(
+                        {
+                            "tgl": int(_num(tgl, r - 5)),
+                            "plan": _num(plan, 0),
+                            "actual": _num(act, 0) if act is not None else None,
+                        }
+                    )
 
         chiefs = []
         for r in range(43, 48):
@@ -596,8 +602,15 @@ def load_excel_dashboard():
                 )
 
         return {"kpi": kpi, "weekly": weekly, "trend": trend, "chiefs": chiefs, "lines": lines}
+    except Exception as exc:
+        app.logger.warning("Excel dashboard load failed, using fallback: %s", exc)
+        return fallback
     finally:
-        wb.close()
+        if wb is not None:
+            try:
+                wb.close()
+            except Exception:
+                pass
 
 
 def build_live_pulse_payload(tanggal: str | None = None):
@@ -854,219 +867,162 @@ def index():
     return redirect(url_for("dashboard"))
 
 
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    next_url = request.args.get("next") or session.get("next_url") or url_for("dashboard")
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        next_url = request.form.get("next") or next_url
+
+        user, db_err = _get_user_by_email(email)
+        if db_err and not user:
+            flash(_db_error_message(), "error")
+            return render_template("login.html", next_url=next_url), 500
+
+        if user and check_password_hash(user["password_hash"], password):
+            session.permanent = True
+            session["user_email"] = user["email"]
+            session["user_role"] = user.get("role", "supervisor")
+            session.pop("next_url", None)
+            flash("Login berhasil.", "success")
+            target = next_url if _is_safe_url(next_url) else url_for("dashboard")
+            return redirect(target)
+
+        flash("Email atau password salah.", "error")
+
+    return render_template("login.html", next_url=next_url)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("Anda telah logout.", "success")
+    return redirect(url_for("dashboard"))
+
+
 @app.route("/dashboard")
 def dashboard():
-    data = load_excel_dashboard()
+    tanggal = _normalize_date(request.args.get("tanggal"))
+    payload = build_live_pulse_payload(tanggal)
     return render_template(
         "dashboard.html",
-        kpi=data["kpi"],
-        weekly=data["weekly"],
-        trend=data["trend"],
-        chiefs=data["chiefs"],
-        lines=data["lines"],
-        excel_updated_at=_get_excel_updated_at(),
+        tanggal=tanggal,
+        tanggal_label=_format_date_label(tanggal),
+        kpi=payload["kpi"],
+        weekly=load_excel_dashboard()["weekly"],
+        trend=load_excel_dashboard()["trend"],
+        chiefs=payload["chiefs"],
+        lines=payload["lines"],
+        hourly_variance=payload["hourly_variance"],
+        updated_at_label=payload["updated_at_label"],
+    )
+
+
+@app.route("/live-pulse", endpoint="live_pulse")
+def live_pulse():
+    tanggal = _normalize_date(request.args.get("tanggal"))
+    payload = build_live_pulse_payload(tanggal)
+    return render_template(
+        "live_pulse.html",
+        tanggal=tanggal,
+        tanggal_label=_format_date_label(tanggal),
+        payload=payload,
+    )
+
+
+@app.route("/input", methods=["GET", "POST"])
+@login_required_for_input
+def input_page():
+    tanggal = _normalize_date(request.values.get("tanggal"))
+    if request.method == "POST":
+        line_code = (request.form.get("line_code") or "").strip().upper()
+        shift = (request.form.get("shift") or "SHIFT A").strip().upper()
+        buyer_style = (request.form.get("buyer_style") or "").strip()
+        daily_plan = _num(request.form.get("daily_plan"), 0)
+        work_plan = _num(request.form.get("work_plan"), 0)
+        working_min = int(_num(request.form.get("working_min"), 480))
+        start_time = (request.form.get("start_time") or "07:00").strip()
+        jam_ke = max(1, int(_num(request.form.get("jam_ke"), 1)))
+        actual_pcs = _num(request.form.get("actual_pcs"), 0)
+        now_str = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
+
+        schedule = {
+            "tanggal": tanggal,
+            "line_code": line_code,
+            "shift": shift,
+            "buyer_style": buyer_style,
+            "daily_plan": daily_plan,
+            "work_plan": work_plan,
+            "working_min": working_min,
+            "start_time": start_time,
+            "updated_at": now_str,
+        }
+        hourly_entry = {
+            "tanggal": tanggal,
+            "line_code": line_code,
+            "shift": shift,
+            "jam_ke": jam_ke,
+            "work_plan": work_plan,
+            "actual_pcs": actual_pcs,
+            "updated_at": now_str,
+        }
+
+        saved_db = _save_pulse_to_db(schedule, hourly_entry) if line_code else False
+        store = _load_pulse_store()
+        if line_code:
+            store.setdefault("schedules", {})[_norm_key(line_code, shift)] = schedule
+            store.setdefault("hourly", []).append(hourly_entry)
+            store["updated_at"] = now_str
+            _save_pulse_store(store)
+
+        if saved_db:
+            flash("Data berhasil disimpan ke database.", "success")
+        else:
+            flash("Data tersimpan ke cache lokal (DB tidak tersedia).", "success")
+        return redirect(url_for("live_pulse", tanggal=tanggal))
+
+    payload = build_live_pulse_payload(tanggal)
+    return render_template("input.html", tanggal=tanggal, payload=payload)
+
+
+@app.route("/weekly-shipment")
+def weekly_shipment():
+    tanggal = _normalize_date(request.args.get("tanggal"))
+    payload = build_live_pulse_payload(tanggal)
+    return render_template(
+        "weekly_shipment.html",
+        tanggal=tanggal,
+        tanggal_label=_format_date_label(tanggal),
+        payload=payload,
     )
 
 
 @app.route("/weekly-performance")
 def weekly_performance():
-    payload = load_weekly_performance_payload(
-        request.args.get("month", "December 2026"),
-        request.args.get("department", "Dress 2"),
-        request.args.get("line", "all"),
-        request.args.get("view", "weekly"),
-    )
-    return render_template("weekly_performance.html", perf=payload)
+    month_label = (request.args.get("month") or "December 2026").strip()
+    department = (request.args.get("department") or "Dress 2").strip()
+    line_code = (request.args.get("line") or "all").strip().lower()
+    view_mode = (request.args.get("view") or "weekly").strip().lower()
+    perf = load_weekly_performance_payload(month_label, department, line_code, view_mode)
+    return render_template("weekly_performance.html", perf=perf)
 
 
 @app.route("/api/weekly-performance")
 def api_weekly_performance():
-    payload = load_weekly_performance_payload(
-        request.args.get("month", "December 2026"),
-        request.args.get("department", "Dress 2"),
-        request.args.get("line", "all"),
-        request.args.get("view", "weekly"),
-    )
+    month_label = (request.args.get("month") or "December 2026").strip()
+    department = (request.args.get("department") or "Dress 2").strip()
+    line_code = (request.args.get("line") or "all").strip().lower()
+    view_mode = (request.args.get("view") or "weekly").strip().lower()
+    payload = load_weekly_performance_payload(month_label, department, line_code, view_mode)
     return jsonify(payload)
 
 
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    email = ""
-    next_param = request.args.get("next") or request.form.get("next")
-    if request.method == "GET" and _is_safe_url(next_param):
-        session["next_url"] = next_param
-
-    if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
-        password = request.form.get("password", "")
-        remember = request.form.get("remember") == "1"
-
-        if not email or not password:
-            flash("Email/ID dan kata sandi wajib diisi.", "error")
-            return render_template("login.html", email=email, next_url=next_param or "")
-
-        user, db_err = _get_user_by_email(email)
-        if db_err:
-            flash(_db_error_message(), "error")
-            return render_template("login.html", email=email, next_url=next_param or "")
-
-        if not user or not check_password_hash(user["password_hash"], password):
-            flash("Email/ID atau kata sandi salah.", "error")
-            return render_template("login.html", email=email, next_url=next_param or "")
-
-        session.permanent = remember
-        session["user_email"] = user["email"]
-        session["user_role"] = user["role"]
-
-        next_url = next_param if _is_safe_url(next_param) else session.get("next_url")
-        session.pop("next_url", None)
-        if not _is_safe_url(next_url):
-            next_url = url_for("admin_live_pulse" if user["role"] == "admin" else "input_harian")
-
-        flash(f"Mode input aktif untuk {user['email']} ({user['role']}).", "success")
-        return redirect(next_url)
-
-    return render_template("login.html", email=email, next_url=next_param or "")
-
-
-@app.route("/logout")
-def logout():
-    session.pop("user_email", None)
-    session.pop("user_role", None)
-    session.permanent = False
-    flash("Sesi input telah ditutup.", "success")
-    return redirect(url_for("dashboard"))
-
-
-@app.route("/input-login")
-def input_login():
-    session.pop("user_email", None)
-    session.pop("user_role", None)
-    session["next_url"] = url_for("input_harian")
-    flash("Silakan login terlebih dahulu untuk memasukkan data.", "error")
-    return redirect(url_for("login", next=url_for("input_harian")))
-
-
-@app.route("/admin-login")
-def admin_login():
-    session.pop("user_email", None)
-    session.pop("user_role", None)
-    session["next_url"] = url_for("admin_live_pulse")
-    flash("Silakan login terlebih dahulu untuk mengakses Admin Live Pulse.", "error")
-    return redirect(url_for("login", next=url_for("admin_live_pulse")))
-
-
-@app.route("/beranda")
-def beranda():
-    return render_template("index.html", nama=session.get("user_email", "Pengunjung"))
-
-
-@app.route("/kontak", methods=["GET", "POST"])
-def kontak():
-    if request.method == "POST":
-        pesan = request.form.get("pesan", "").strip()
-        if not pesan:
-            flash("Pesan tidak boleh kosong.", "error")
-            return redirect(url_for("kontak"))
-        flash("Pesan berhasil dikirim.", "success")
-        return redirect(url_for("dashboard"))
-    return render_template("kontak.html")
-
-
-@app.route("/input-harian", methods=["GET", "POST"])
-@role_required("admin", "supervisor")
-def input_harian():
-    data = load_excel_dashboard()
-
-    if request.method == "POST":
-        excel_file = request.files.get("excel_file") or request.files.get("file")
-        if excel_file and excel_file.filename:
-            if not excel_file.filename.lower().endswith(".xlsx"):
-                flash("Format file harus .xlsx.", "error")
-                return redirect(url_for("input_harian"))
-
-            try:
-                wb = openpyxl.load_workbook(excel_file.stream, data_only=True)
-                try:
-                    ws = wb.active
-                    imported_rows = []
-                    for r_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-                        if not row or all(v is None for v in row):
-                            continue
-                        imported_rows.append(
-                            {
-                                "row": r_idx,
-                                "line": str(row[0] or "").strip(),
-                                "jenis": str(row[1] or "ACTUAL").strip().upper(),
-                                "nilai": _num(row[2] if len(row) > 2 else None, 0.0),
-                                "keterangan": str(row[3] or "").strip() if len(row) > 3 else "",
-                                "by": session.get("user_email"),
-                            }
-                        )
-                finally:
-                    wb.close()
-            except Exception as exc:
-                app.logger.warning("Excel upload parse failed: %s", exc)
-                flash(f"Gagal membaca file Excel: {exc}", "error")
-                return redirect(url_for("input_harian"))
-
-            drafts = session.get("input_drafts", [])
-            for item in imported_rows:
-                drafts.append(
-                    {
-                        "tanggal": _normalize_date(request.form.get("tanggal")),
-                        "jenis": item["jenis"] if item["jenis"] in {"ACTUAL", "LOADING", "JAM", "PLAN"} else "ACTUAL",
-                        "line": item["line"] or f"Row {item['row']}",
-                        "nilai": item["nilai"],
-                        "keterangan": item["keterangan"] or f"Import {excel_file.filename}",
-                        "by": item["by"],
-                    }
-                )
-            session["input_drafts"] = drafts[-200:]
-            flash(
-                f"Berhasil memproses {len(imported_rows)} baris dari {excel_file.filename}.",
-                "success",
-            )
-            return redirect(url_for("input_harian"))
-
-        tanggal = _normalize_date(request.form.get("tanggal"))
-        jenis = request.form.get("jenis", "ACTUAL").strip().upper()
-        line = request.form.get("line", "").strip()
-        keterangan = request.form.get("keterangan", "").strip()
-        nilai_raw = request.form.get("nilai", "").strip().replace(",", ".")
-
-        if jenis not in {"ACTUAL", "LOADING", "JAM", "PLAN"}:
-            flash("Jenis input tidak valid.", "error")
-            return redirect(url_for("input_harian"))
-
-        try:
-            nilai = float(nilai_raw)
-        except ValueError:
-            flash("Nilai harus berupa angka yang valid.", "error")
-            return redirect(url_for("input_harian"))
-
-        drafts = session.get("input_drafts", [])
-        drafts.append(
-            {
-                "tanggal": tanggal,
-                "jenis": jenis,
-                "line": line,
-                "nilai": nilai,
-                "keterangan": keterangan,
-                "by": session.get("user_email"),
-            }
-        )
-        session["input_drafts"] = drafts[-200:]
-        flash("Draft input harian tersimpan.", "success")
-        return redirect(url_for("input_harian"))
-
-    return render_template(
-        "input_harian.html",
-        drafts=session.get("input_drafts", []),
-        lines=data.get("lines", []),
-    )
+@app.route("/api/live-pulse")
+def api_live_pulse():
+    tanggal = _normalize_date(request.args.get("tanggal"))
+    return jsonify(build_live_pulse_payload(tanggal))
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
+    app.run(debug=True)
