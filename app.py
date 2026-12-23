@@ -869,29 +869,40 @@ def index():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    email = ""
+    next_param = request.args.get("next") or request.form.get("next")
+    if request.method == "GET" and _is_safe_url(next_param):
+        session["next_url"] = next_param
     next_url = request.args.get("next") or session.get("next_url") or url_for("dashboard")
+
     if request.method == "POST":
         email = (request.form.get("email") or "").strip().lower()
         password = request.form.get("password") or ""
+        remember = request.form.get("remember") == "1"
         next_url = request.form.get("next") or next_url
+
+        if not email or not password:
+            flash("Email/ID dan kata sandi wajib diisi.", "error")
+            return render_template("login.html", email=email, next_url=next_param or "")
 
         user, db_err = _get_user_by_email(email)
         if db_err and not user:
             flash(_db_error_message(), "error")
-            return render_template("login.html", next_url=next_url), 500
+            return render_template("login.html", email=email, next_url=next_param or ""), 500
 
-        if user and check_password_hash(user["password_hash"], password):
-            session.permanent = True
-            session["user_email"] = user["email"]
-            session["user_role"] = user.get("role", "supervisor")
-            session.pop("next_url", None)
-            flash("Login berhasil.", "success")
-            target = next_url if _is_safe_url(next_url) else url_for("dashboard")
-            return redirect(target)
+        if not user or not check_password_hash(user["password_hash"], password):
+            flash("Email/ID atau kata sandi salah.", "error")
+            return render_template("login.html", email=email, next_url=next_param or "")
 
-        flash("Email atau password salah.", "error")
+        session.permanent = remember
+        session["user_email"] = user["email"]
+        session["user_role"] = user.get("role", "supervisor")
+        session.pop("next_url", None)
+        flash("Login berhasil.", "success")
+        target = next_url if _is_safe_url(next_url) else url_for("dashboard")
+        return redirect(target)
 
-    return render_template("login.html", next_url=next_url)
+    return render_template("login.html", email=email, next_url=next_url)
 
 
 @app.route("/logout")
@@ -901,21 +912,41 @@ def logout():
     return redirect(url_for("dashboard"))
 
 
+@app.route("/input-login")
+def input_login():
+    session.pop("user_email", None)
+    session.pop("user_role", None)
+    session["next_url"] = url_for("input_harian")
+    flash("Silakan login terlebih dahulu untuk memasukkan data.", "error")
+    return redirect(url_for("login", next=url_for("input_harian")))
+
+
+@app.route("/admin-login")
+def admin_login():
+    session.pop("user_email", None)
+    session.pop("user_role", None)
+    session["next_url"] = url_for("live_pulse")
+    flash("Silakan login terlebih dahulu untuk mengakses Admin Live Pulse.", "error")
+    return redirect(url_for("login", next=url_for("live_pulse")))
+
+
 @app.route("/dashboard")
 def dashboard():
     tanggal = _normalize_date(request.args.get("tanggal"))
+    excel_data = load_excel_dashboard()
     payload = build_live_pulse_payload(tanggal)
     return render_template(
         "dashboard.html",
         tanggal=tanggal,
         tanggal_label=_format_date_label(tanggal),
         kpi=payload["kpi"],
-        weekly=load_excel_dashboard()["weekly"],
-        trend=load_excel_dashboard()["trend"],
+        weekly=excel_data["weekly"],
+        trend=excel_data["trend"],
         chiefs=payload["chiefs"],
         lines=payload["lines"],
         hourly_variance=payload["hourly_variance"],
         updated_at_label=payload["updated_at_label"],
+        excel_updated_at=_get_excel_updated_at(),
     )
 
 
@@ -929,6 +960,11 @@ def live_pulse():
         tanggal_label=_format_date_label(tanggal),
         payload=payload,
     )
+
+
+@app.route("/beranda")
+def beranda():
+    return render_template("index.html", nama=session.get("user_email", "Pengunjung"))
 
 
 @app.route("/input", methods=["GET", "POST"])
@@ -986,6 +1022,110 @@ def input_page():
     return render_template("input.html", tanggal=tanggal, payload=payload)
 
 
+@app.route("/input-harian", methods=["GET", "POST"])
+@role_required("admin", "supervisor")
+def input_harian():
+    data = load_excel_dashboard()
+    if request.method == "POST":
+        excel_file = request.files.get("excel_file") or request.files.get("file")
+        if excel_file and excel_file.filename:
+            if not excel_file.filename.lower().endswith(".xlsx"):
+                flash("Format file harus .xlsx.", "error")
+                return redirect(url_for("input_harian"))
+
+            try:
+                wb = openpyxl.load_workbook(excel_file.stream, data_only=True)
+                try:
+                    ws = wb.active
+                    imported_rows = []
+                    for r_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+                        if not row or all(v is None for v in row):
+                            continue
+                        imported_rows.append(
+                            {
+                                "row": r_idx,
+                                "line": str(row[0] or "").strip(),
+                                "jenis": str(row[1] or "ACTUAL").strip().upper(),
+                                "nilai": _num(row[2] if len(row) > 2 else None, 0.0),
+                                "keterangan": str(row[3] or "").strip() if len(row) > 3 else "",
+                                "by": session.get("user_email"),
+                            }
+                        )
+                finally:
+                    wb.close()
+            except Exception as exc:
+                app.logger.warning("Excel upload parse failed: %s", exc)
+                flash(f"Gagal membaca file Excel: {exc}", "error")
+                return redirect(url_for("input_harian"))
+
+            drafts = session.get("input_drafts", [])
+            for item in imported_rows:
+                drafts.append(
+                    {
+                        "tanggal": _normalize_date(request.form.get("tanggal")),
+                        "jenis": item["jenis"] if item["jenis"] in {"ACTUAL", "LOADING", "JAM", "PLAN"} else "ACTUAL",
+                        "line": item["line"] or f"Row {item['row']}",
+                        "nilai": item["nilai"],
+                        "keterangan": item["keterangan"] or f"Import {excel_file.filename}",
+                        "by": item["by"],
+                    }
+                )
+            session["input_drafts"] = drafts[-200:]
+            flash(
+                f"Berhasil memproses {len(imported_rows)} baris dari {excel_file.filename}.",
+                "success",
+            )
+            return redirect(url_for("input_harian"))
+
+        tanggal = _normalize_date(request.form.get("tanggal"))
+        jenis = request.form.get("jenis", "ACTUAL").strip().upper()
+        line = request.form.get("line", "").strip()
+        keterangan = request.form.get("keterangan", "").strip()
+        nilai_raw = request.form.get("nilai", "").strip().replace(",", ".")
+
+        if jenis not in {"ACTUAL", "LOADING", "JAM", "PLAN"}:
+            flash("Jenis input tidak valid.", "error")
+            return redirect(url_for("input_harian"))
+        try:
+            nilai = float(nilai_raw)
+        except ValueError:
+            flash("Nilai harus berupa angka yang valid.", "error")
+            return redirect(url_for("input_harian"))
+
+        drafts = session.get("input_drafts", [])
+        drafts.append(
+            {
+                "tanggal": tanggal,
+                "jenis": jenis,
+                "line": line,
+                "nilai": nilai,
+                "keterangan": keterangan,
+                "by": session.get("user_email"),
+            }
+        )
+        session["input_drafts"] = drafts[-200:]
+        flash("Draft input harian tersimpan.", "success")
+        return redirect(url_for("input_harian"))
+
+    return render_template(
+        "input_harian.html",
+        drafts=session.get("input_drafts", []),
+        lines=data.get("lines", []),
+    )
+
+
+@app.route("/kontak", methods=["GET", "POST"])
+def kontak():
+    if request.method == "POST":
+        pesan = request.form.get("pesan", "").strip()
+        if not pesan:
+            flash("Pesan tidak boleh kosong.", "error")
+            return redirect(url_for("kontak"))
+        flash("Pesan berhasil dikirim.", "success")
+        return redirect(url_for("dashboard"))
+    return render_template("kontak.html")
+
+
 @app.route("/weekly-shipment")
 def weekly_shipment():
     tanggal = _normalize_date(request.args.get("tanggal"))
@@ -1025,4 +1165,4 @@ def api_live_pulse():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
