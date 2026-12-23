@@ -1193,3 +1193,7 @@ def api_weekly_performance():
 def api_live_pulse():
     tanggal = _normalize_date(request.args.get("tanggal"))
     return jsonify(build_live_pulse_payload(tanggal))
+
+
+if __name__ == "__main__":
+    app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
