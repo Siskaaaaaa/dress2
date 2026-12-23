@@ -1181,19 +1181,18 @@ def weekly_performance():
 
 @app.route("/api/weekly-performance")
 def api_weekly_performance():
-    month_label = (request.args.get("month") or "December 2026").strip()
-    department = (request.args.get("department") or "Dress 2").strip()
-    line_code = (request.args.get("line") or "all").strip().lower()
-    view_mode = (request.args.get("view") or "weekly").strip().lower()
-    payload = load_weekly_performance_payload(month_label, department, line_code, view_mode)
-    return jsonify(payload)
-
+    month_label = request.args.get("month", "December 2026")
+    department = request.args.get("department", "Dress 2")
+    line_code = request.args.get("line", "all")
+    view_mode = request.args.get("view", "weekly")
+    return jsonify(
+        load_weekly_performance_payload(month_label, department, line_code, view_mode)
+    )
 
 @app.route("/api/live-pulse")
 def api_live_pulse():
     tanggal = _normalize_date(request.args.get("tanggal"))
     return jsonify(build_live_pulse_payload(tanggal))
-
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
