@@ -1,0 +1,311 @@
+{% extends "base.html" %}
+{% block title %}OT Monitoring - Dress II Sewing Performance{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/live_pulse.css') }}?v=20261221f">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ot_monitoring.css') }}?v=20261223f">
+{% endblock %}
+
+{% block content %}
+{% set kpi = kpi | default({}) %}
+{% set sections = sections | default([]) %}
+{% set options = section_options if section_options is defined else sections %}
+{% set periods = period_options if period_options is defined else ['Desember 2026'] %}
+{% set weekly = weekly | default([]) %}
+{% set legend = legend | default([]) %}
+{% set insights = insights | default([]) %}
+{% set selected_period = selected_period | default('Desember 2026') %}
+{% set selected_section = selected_section | default('ALL') %}
+
+<main class="d2-wrap d2-ref-wrap ot-d2-wrap">
+  <header class="d2-hero d2-ref-hero">
+    <div class="d2-hero-left d2-ref-hero-left">
+      <button type="button" class="d2-burger d2-ref-burger" data-d2-toggle aria-label="Buka menu" aria-expanded="false">☰</button>
+      <div>
+        <p class="d2-eyebrow dash-eyebrow">Dress II Sewing · Overtime Monitoring</p>
+        <h1>Overtime Monitoring Dashboard</h1>
+        <p class="d2-sub dash-sub">
+          Based on OT Calculation (OT Calc) · {{ period_note | default('Periode Desember 2026') }}
+        </p>
+      </div>
+    </div>
+    <div class="d2-ref-hero-right">
+      <span class="d2-meta-chip">Update: {{ last_update | default('-') }}</span>
+      {% if selected_section and selected_section != 'ALL' %}
+        <a class="ot-d2-reset" href="{{ url_for('ot_monitoring', period=selected_period) }}">Reset Filter</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <!-- FILTER -->
+  <section class="d2-card d2-ref-card" id="otFilterSection">
+    <form class="ot-d2-filters" method="get" action="{{ url_for('ot_monitoring') }}">
+      <div class="ot-d2-filter-item">
+        <label for="otPeriod">Period</label>
+        <select id="otPeriod" name="period" onchange="this.form.submit()">
+          {% for p in periods %}
+            {% set p_name = p.name if p is mapping else p %}
+            <option value="{{ p_name }}" {% if selected_period == p_name %}selected{% endif %}>
+              {{ p_name }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="ot-d2-filter-item">
+        <label for="otSection">Section</label>
+        <select id="otSection" name="section" onchange="this.form.submit()">
+          <option value="ALL" {% if selected_section == 'ALL' %}selected{% endif %}>All Section</option>
+          {% for opt in options %}
+            {% set opt_name = opt.name if opt is mapping else opt %}
+            <option value="{{ opt_name }}" {% if selected_section == opt_name %}selected{% endif %}>
+              {{ opt_name }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="ot-d2-filter-actions">
+        <button type="submit" class="ot-d2-btn">Terapkan</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- UPLOAD EXCEL OT CALC -->
+  <section class="d2-card d2-ref-card d2-section-gap ot-upload-card" id="cardUploadOt">
+    <div class="d2-card-head d2-ref-card-head">
+      <div>
+        <h2>Upload Excel OT Calc</h2>
+        <p class="d2-sub">Perbarui data lembur dari file .xlsx (sheet Sections &amp; Weekly)</p>
+      </div>
+      <span class="d2-meta-chip">.xlsx</span>
+    </div>
+
+    <div class="ot-upload-body">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="ot-alerts">
+            {% for category, msg in messages %}
+              <div class="ot-alert ot-alert-{{ category }}">{{ msg }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      <form
+        class="ot-upload-form"
+        method="post"
+        action="{{ url_for('ot_upload_excel') }}"
+        enctype="multipart/form-data"
+      >
+        <div class="ot-upload-field">
+          <label for="otPeriodUpload">Periode</label>
+          <select id="otPeriodUpload" name="period" class="ot-upload-select">
+            {% for p in periods %}
+              {% set p_name = p.name if p is mapping else p %}
+              <option value="{{ p_name }}" {% if selected_period == p_name %}selected{% endif %}>
+                {{ p_name }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="ot-upload-field ot-upload-file-wrap">
+          <label for="otExcelFile">File Excel (.xlsx)</label>
+          <input id="otExcelFile" name="file" type="file" accept=".xlsx" required>
+        </div>
+
+        <div class="ot-upload-actions">
+          <button type="submit" class="ot-d2-btn">Upload &amp; Proses</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- KPI -->
+  <section class="d2-card d2-ref-card d2-section-gap" id="otKpiSection">
+    <div class="d2-card-head d2-ref-card-head">
+      <div>
+        <h2>Overtime Summary</h2>
+        <p class="d2-sub">Ringkasan rencana, realisasi, varians, dan biaya lembur</p>
+      </div>
+      <span class="d2-meta-chip {{ status_class | default('') }}">{{ status_label | default('Summary') }}</span>
+    </div>
+
+    <div class="d2-mini-kpis ot-d2-kpi-grid">
+      <div class="d2-mini-kpi">
+        <span>Total OT Plan</span>
+        <strong>{{ kpi.get('plan', '0') }} Hrs</strong>
+        <small class="ot-d2-kpi-note">Budget sebulan {{ kpi.get('budget_month', '0') }}</small>
+      </div>
+      <div class="d2-mini-kpi">
+        <span>Total OT Actual</span>
+        <strong>{{ kpi.get('actual', '0') }} Hrs</strong>
+        <small class="ot-d2-kpi-note">Reguler {{ kpi.get('regular', '0') }}, All In {{ kpi.get('all_in', '0') }}</small>
+      </div>
+      <div class="d2-mini-kpi">
+        <span>Variance</span>
+        <strong>{{ kpi.get('variance', '0') }} Hrs</strong>
+        <small class="ot-d2-kpi-note">{{ kpi.get('variance_pct', '0%') }}</small>
+      </div>
+      <div class="d2-mini-kpi">
+        <span>OT Cost (Actual)</span>
+        <strong>{{ kpi.get('cost_actual', 'Rp 0') }}</strong>
+        <small class="ot-d2-kpi-note">Budget s/d tgl {{ kpi.get('cost_budget', 'Rp 0') }}</small>
+      </div>
+    </div>
+  </section>
+
+  <!-- WEEKLY TREND & ACHIEVEMENT -->
+  <section class="d2-grid-2 d2-section-gap" id="otTrendSection">
+    <article class="d2-card d2-ref-card">
+      <div class="d2-card-head d2-ref-card-head">
+        <div>
+          <h2>OT Trend (Weekly)</h2>
+          <p class="d2-sub">Navy: Budget · Steel: Actual · Variance di bawah label minggu</p>
+        </div>
+      </div>
+
+      <div class="ot-weekly-bars">
+        {% for w in weekly %}
+          {% set b_pct = (w.budget_pct | default(0)) | int %}
+          {% set a_pct = (w.actual_pct | default(0)) | int %}
+          {% set b_bucket = ((b_pct + 5) // 10) * 10 %}
+          {% set a_bucket = ((a_pct + 5) // 10) * 10 %}
+          <div class="ot-week-col">
+            <div class="ot-bars-pair">
+              <div class="ot-bar ot-bar-budget ot-h-{{ b_bucket if b_bucket <= 100 else 100 }}">
+                <span>{{ w.budget | default('0') }}</span>
+              </div>
+              <div class="ot-bar ot-bar-actual ot-h-{{ a_bucket if a_bucket <= 100 else 100 }}">
+                <span>{{ w.actual | default('0') }}</span>
+              </div>
+            </div>
+            <div class="ot-week-label">{{ w.label }}</div>
+            <div class="ot-week-var">{{ w.variance or '-' }}</div>
+          </div>
+        {% else %}
+          <p class="d2-sub">Belum ada data mingguan.</p>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="d2-card d2-ref-card">
+      <div class="d2-card-head d2-ref-card-head">
+        <div>
+          <h2>OT Achievement vs Plan</h2>
+          <p class="d2-sub">Pencapaian aktual terhadap target ≤ 110%</p>
+        </div>
+        <span class="d2-badge st {{ 'ok' if status_class == 'ok' else 'warn' }}">
+          {{ status_label | default('-') }}
+        </span>
+      </div>
+
+      <div class="ot-gauge-layout">
+        {% set deg = (achievement_deg | default(0)) | int %}
+        {% set deg_bucket = ((deg + 9) // 18) * 18 %}
+        <div class="ot-gauge ot-deg-{{ deg_bucket if deg_bucket <= 180 else 180 }}">
+          <div class="ot-gauge-text">
+            <div class="ot-gauge-pct">{{ achievement_label | default('0%') }}</div>
+            <div class="d2-sub">Actual vs Plan</div>
+          </div>
+        </div>
+        <div class="ot-d2-target-box">
+          <span class="d2-sub">Target</span>
+          <div class="ot-target-val">≤ 110%</div>
+          <span class="d2-meta-chip">{{ status_label | default('-') }}</span>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <!-- OT BY SECTION -->
+  <section class="d2-card d2-ref-card d2-section-gap" id="otSectionChart">
+    <div class="d2-card-head d2-ref-card-head">
+      <div>
+        <h2>OT by Section (Actual)</h2>
+        <p class="d2-sub">Proporsi jam lembur aktual per bagian</p>
+      </div>
+      <span class="d2-meta-chip">{{ kpi.get('actual', '0') }} Hrs</span>
+    </div>
+
+    <div class="ot-section-layout">
+      <div class="ot-donut">
+        <div class="ot-donut-hole">{{ kpi.get('actual', '0') }}</div>
+      </div>
+      <div class="ot-legend">
+        {% for item in legend %}
+          <div class="ot-legend-row">
+            <span class="ot-dot ot-dot-{{ loop.index0 % 10 }}"></span>
+            <span>{{ item.name }}</span>
+            <strong>{{ item.pct }}</strong>
+          </div>
+        {% else %}
+          <p class="d2-sub">Belum ada data proporsi section.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- DETAIL TABLE -->
+  <section class="d2-card d2-ref-card d2-section-gap" id="otDetailSection">
+    <div class="d2-card-head d2-ref-card-head">
+      <div>
+        <h2>OT Detail by Section</h2>
+        <p class="d2-sub">Rincian Plan vs Actual per section</p>
+      </div>
+      <span class="d2-meta-chip">{{ sections | length }} Sections</span>
+    </div>
+
+    <div class="d2-table-wrap d2-ref-table-wrap">
+      <table class="d2-table d2-ref-table">
+        <thead>
+          <tr>
+            <th>Section</th>
+            <th class="num">OT Plan (Hrs)</th>
+            <th class="num">OT Actual (Hrs)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in sections %}
+            <tr>
+              <td><strong>{{ row.name }}</strong></td>
+              <td class="num">{{ row.plan }}</td>
+              <td class="num">{{ row.actual }}</td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="3">Tidak ada data section.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td><strong>DRESS 2 · TOTAL</strong></td>
+            <td class="num"><strong>{{ total_plan | default('0') }}</strong></td>
+            <td class="num"><strong>{{ total_actual | default('0') }}</strong></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </section>
+
+  <!-- KEY INSIGHTS -->
+  <section class="d2-card d2-ref-card d2-section-gap" id="otInsightsSection">
+    <div class="d2-card-head d2-ref-card-head">
+      <div>
+        <h2>Key Insights</h2>
+        <p class="d2-sub">Catatan evaluasi lembur periode berjalan</p>
+      </div>
+    </div>
+
+    <ul class="ot-insights">
+      {% for insight in insights %}
+        <li>{{ insight }}</li>
+      {% else %}
+        <li>Belum ada insight untuk filter ini.</li>
+      {% endfor %}
+    </ul>
+  </section>
+</main>
+{% endblock %}

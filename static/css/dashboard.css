@@ -16,20 +16,21 @@
   min-height: 100vh !important;
 }
 
+/* SIDEBAR - KONSEP DRESS 2 NAVY */
 .d2-ref-sidebar {
-  width: 204px !important;
+  width: 214px !important;
   flex-shrink: 0 !important;
   position: fixed !important;
   inset: 0 auto 0 0 !important;
-  background: linear-gradient(180deg, #0b2d55 0%, #124888 55%, #0d3b75 100%) !important;
+  background: linear-gradient(180deg, #062a54 0%, #051e3d 62%, #04162e 100%) !important;
   color: #fff !important;
-  padding: 16px 12px 14px !important;
+  padding: 22px 0 0 !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 12px !important;
+  gap: 10px !important;
   overflow: visible !important;
   z-index: 60 !important;
-  box-shadow: 6px 0 22px rgba(11, 45, 85, 0.14) !important;
+  box-shadow: 6px 0 22px rgba(4, 22, 46, 0.22) !important;
   transition: transform 0.22s ease !important;
 }
 
@@ -40,10 +41,17 @@
   align-items: center !important;
   text-align: center !important;
   gap: 3px !important;
-  padding: 4px 6px 14px !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+  padding: 0 14px 18px !important;
 }
 
+.d2-ref-hanger-svg {
+  width: 66px !important;
+  height: 40px !important;
+  color: #fff !important;
+  margin-bottom: 4px !important;
+}
+
+/* Fallback jika masih ada halaman yang memakai .d2-ref-hanger */
 .d2-ref-hanger {
   width: 48px !important;
   height: 48px !important;
@@ -59,16 +67,16 @@
 
 .d2-ref-brand strong {
   display: block !important;
-  font-size: 16px !important;
-  font-weight: 800 !important;
-  letter-spacing: 0.08em !important;
-  line-height: 1.2 !important;
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+  line-height: 1.15 !important;
 }
 
 .d2-ref-brand span {
-  font-size: 10.5px !important;
-  color: rgba(226, 238, 255, 0.8) !important;
-  line-height: 1.2 !important;
+  font-size: 11px !important;
+  color: rgba(219, 234, 254, 0.72) !important;
+  line-height: 1.25 !important;
 }
 
 .d2-ref-side-close {
@@ -89,6 +97,7 @@
   cursor: pointer !important;
   box-shadow: 0 4px 12px rgba(11, 45, 85, 0.25) !important;
   z-index: 65 !important;
+  transition: background 0.15s ease, right 0.22s ease !important;
 }
 
 .d2-ref-side-close:hover {
@@ -99,21 +108,23 @@
   margin-top: 2px !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 5px !important;
+  gap: 6px !important;
+  padding-right: 12px !important;
 }
 
 .d2-ref-link {
+  position: relative !important;
   display: flex !important;
   align-items: center !important;
-  gap: 10px !important;
-  padding: 9px 11px !important;
-  border-radius: 9px !important;
-  color: rgba(255, 255, 255, 0.88) !important;
+  gap: 13px !important;
+  padding: 11px 14px 11px 24px !important;
+  border-radius: 0 10px 10px 0 !important;
+  color: rgba(226, 238, 255, 0.84) !important;
   text-decoration: none !important;
-  font-size: 12.5px !important;
-  font-weight: 600 !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
   line-height: 1.2 !important;
-  transition: background 0.15s ease, transform 0.15s ease !important;
+  transition: background 0.15s ease, color 0.15s ease !important;
 }
 
 .d2-ref-link span:first-child {
@@ -124,17 +135,60 @@
 }
 
 .d2-ref-link:hover {
-  background: rgba(255, 255, 255, 0.14) !important;
-  transform: translateX(2px) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #fff !important;
 }
 
 .d2-ref-link.is-active {
-  background: #fff !important;
-  color: #0b2d55 !important;
+  background: linear-gradient(90deg, #1b569c 0%, #154580 100%) !important;
+  color: #fff !important;
   font-weight: 700 !important;
-  box-shadow: 0 4px 12px rgba(9, 36, 69, 0.18) !important;
 }
 
+.d2-ref-link.is-active::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 0 !important;
+  top: 4px !important;
+  bottom: 4px !important;
+  width: 6px !important;
+  border-radius: 0 4px 4px 0 !important;
+  background: #60a5fa !important;
+}
+
+.d2-ref-ico {
+  width: 19px !important;
+  height: 19px !important;
+  flex-shrink: 0 !important;
+  color: currentColor !important;
+}
+
+.d2-ref-footer {
+  position: relative !important;
+  margin-top: auto !important;
+  padding: 28px 18px 20px !important;
+  overflow: hidden !important;
+}
+
+.d2-ref-motto {
+  position: relative !important;
+  z-index: 2 !important;
+  margin: 0 !important;
+  font-style: italic !important;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
+  color: rgba(226, 238, 255, 0.84) !important;
+}
+
+.d2-ref-wave {
+  position: absolute !important;
+  inset: auto 0 0 0 !important;
+  width: 100% !important;
+  height: 68px !important;
+  pointer-events: none !important;
+}
+
+/* Fallback jika promo lama masih dirender */
 .d2-ref-promo {
   margin-top: auto !important;
   text-align: center !important;
@@ -186,7 +240,7 @@
 
 .d2-ref-main {
   flex: 1 !important;
-  margin-left: 204px !important;
+  margin-left: 214px !important;
   min-width: 0 !important;
   position: relative !important;
   z-index: 1 !important;
@@ -609,6 +663,10 @@
     transform: translateX(calc(-100% + 18px)) !important;
   }
 
+  .d2-ref-shell.sidebar-collapsed .d2-ref-side-close {
+    right: -18px !important;
+  }
+
   .d2-ref-shell.sidebar-collapsed .d2-ref-main {
     margin-left: 18px !important;
   }
@@ -623,7 +681,13 @@
   .d2-ref-side-close { display: none !important; }
   .d2-ref-sidebar { transform: translateX(-100%) !important; transition: transform 0.2s ease !important; }
   .d2-ref-shell.drawer-open .d2-ref-sidebar { transform: translateX(0) !important; }
-  .d2-ref-shell.drawer-open .d2-ref-backdrop { display: block !important; position: fixed !important; inset: 0 !important; background: rgba(15, 23, 42, 0.4) !important; z-index: 55 !important; }
+  .d2-ref-shell.drawer-open .d2-ref-backdrop {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    background: rgba(15, 23, 42, 0.4) !important;
+    z-index: 55 !important;
+  }
   .d2-ref-main { margin-left: 0 !important; }
   .d2-ref-burger { display: inline-grid !important; place-items: center !important; }
   .d2-ref-sidebar-toggle { display: none !important; }

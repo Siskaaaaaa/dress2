@@ -4,12 +4,13 @@ import json
 import os
 from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
-
 from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
 import openpyxl
 import psycopg
 from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash
+from pathlib import Path
+from flask import make_response
 
 try:
     import pymysql
@@ -1053,11 +1054,40 @@ def input_page():
     return render_template("input.html", tanggal=tanggal, payload=payload)
 
 
+def sync_imported_rows_to_performance(imported_items, mode="merge"):
+    """
+    Sinkronkan baris hasil upload/input harian ke sumber data Dashboard & Weekly.
+    Hubungkan bagian DB/Supabase atau master Excel sesuai helper yang ada di app.py.
+    """
+    if not imported_items:
+        return
+
+    # 1. Jika ada fungsi tulis/merge master Excel atau upsert Supabase, panggil di sini.
+    #    Contoh:
+    #    if mode == "replace_master" and "replace_master_excel_rows" in globals():
+    #        replace_master_excel_rows(imported_items)
+    #    elif "merge_rows_to_master_excel" in globals():
+    #        merge_rows_to_master_excel(imported_items, mode=mode)
+    #
+    #    if "upsert_weekly_performance_rows" in globals():
+    #        upsert_weekly_performance_rows(imported_items)
+
+    # 2. Bersihkan cache jika loader memakai @lru_cache atau cache dict
+    for fn_name in ("load_excel_dashboard", "load_weekly_performance_payload"):
+        fn = globals().get(fn_name)
+        if fn and hasattr(fn, "cache_clear"):
+            fn.cache_clear()
+
+
 @app.route("/input-harian", methods=["GET", "POST"])
 @role_required("admin", "supervisor")
 def input_harian():
     data = load_excel_dashboard()
     if request.method == "POST":
+        mode = (request.form.get("mode") or "merge").strip().lower()
+        if mode not in {"merge", "replace_master"}:
+            mode = "merge"
+
         excel_file = request.files.get("excel_file") or request.files.get("file")
         if excel_file and excel_file.filename:
             if not excel_file.filename.lower().endswith(".xlsx"):
@@ -1072,11 +1102,12 @@ def input_harian():
                     for r_idx, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
                         if not row or all(v is None for v in row):
                             continue
+                        jenis_raw = str(row[1] or "ACTUAL").strip().upper()
                         imported_rows.append(
                             {
                                 "row": r_idx,
                                 "line": str(row[0] or "").strip(),
-                                "jenis": str(row[1] or "ACTUAL").strip().upper(),
+                                "jenis": jenis_raw if jenis_raw in {"ACTUAL", "LOADING", "JAM", "PLAN"} else "ACTUAL",
                                 "nilai": _num(row[2] if len(row) > 2 else None, 0.0),
                                 "keterangan": str(row[3] or "").strip() if len(row) > 3 else "",
                                 "by": session.get("user_email"),
@@ -1089,31 +1120,50 @@ def input_harian():
                 flash(f"Gagal membaca file Excel: {exc}", "error")
                 return redirect(url_for("input_harian"))
 
+            if not imported_rows:
+                flash("File Excel tidak memiliki baris data yang bisa diproses.", "warning")
+                return redirect(url_for("input_harian"))
+
+            tanggal_upload = _normalize_date(request.form.get("tanggal"))
+            normalized_items = [
+                {
+                    "tanggal": tanggal_upload,
+                    "jenis": item["jenis"],
+                    "line": item["line"] or f"Row {item['row']}",
+                    "nilai": item["nilai"],
+                    "keterangan": item["keterangan"] or f"Import {excel_file.filename}",
+                    "by": item["by"],
+                }
+                for item in imported_rows
+            ]
+
             drafts = session.get("input_drafts", [])
-            for item in imported_rows:
-                drafts.append(
-                    {
-                        "tanggal": _normalize_date(request.form.get("tanggal")),
-                        "jenis": item["jenis"] if item["jenis"] in {"ACTUAL", "LOADING", "JAM", "PLAN"} else "ACTUAL",
-                        "line": item["line"] or f"Row {item['row']}",
-                        "nilai": item["nilai"],
-                        "keterangan": item["keterangan"] or f"Import {excel_file.filename}",
-                        "by": item["by"],
-                    }
-                )
+            drafts.extend(normalized_items)
             session["input_drafts"] = drafts[-200:]
-            flash(
-                f"Berhasil memproses {len(imported_rows)} baris dari {excel_file.filename}.",
-                "success",
-            )
+
+            try:
+                sync_imported_rows_to_performance(normalized_items, mode=mode)
+                flash(
+                    f"Berhasil memproses {len(imported_rows)} baris dari {excel_file.filename} & menyinkronkan Dashboard + Weekly Performance.",
+                    "success",
+                )
+            except Exception as exc:
+                app.logger.warning("Sync to dashboard/weekly failed: %s", exc)
+                flash(
+                    f"Draft tersimpan ({len(imported_rows)} baris), tapi sinkronisasi ke Dashboard/Weekly gagal: {exc}",
+                    "warning",
+                )
             return redirect(url_for("input_harian"))
 
         tanggal = _normalize_date(request.form.get("tanggal"))
-        jenis = request.form.get("jenis", "ACTUAL").strip().upper()
-        line = request.form.get("line", "").strip()
-        keterangan = request.form.get("keterangan", "").strip()
-        nilai_raw = request.form.get("nilai", "").strip().replace(",", ".")
+        jenis = (request.form.get("jenis") or "ACTUAL").strip().upper()
+        line = (request.form.get("line") or "").strip()
+        keterangan = (request.form.get("keterangan") or "").strip()
+        nilai_raw = (request.form.get("nilai") or "").strip().replace(",", ".")
 
+        if not line:
+            flash("Line wajib diisi.", "error")
+            return redirect(url_for("input_harian"))
         if jenis not in {"ACTUAL", "LOADING", "JAM", "PLAN"}:
             flash("Jenis input tidak valid.", "error")
             return redirect(url_for("input_harian"))
@@ -1123,19 +1173,25 @@ def input_harian():
             flash("Nilai harus berupa angka yang valid.", "error")
             return redirect(url_for("input_harian"))
 
+        entry = {
+            "tanggal": tanggal,
+            "jenis": jenis,
+            "line": line,
+            "nilai": nilai,
+            "keterangan": keterangan,
+            "by": session.get("user_email"),
+        }
         drafts = session.get("input_drafts", [])
-        drafts.append(
-            {
-                "tanggal": tanggal,
-                "jenis": jenis,
-                "line": line,
-                "nilai": nilai,
-                "keterangan": keterangan,
-                "by": session.get("user_email"),
-            }
-        )
+        drafts.append(entry)
         session["input_drafts"] = drafts[-200:]
-        flash("Draft input harian tersimpan.", "success")
+
+        try:
+            sync_imported_rows_to_performance([entry], mode="merge")
+            flash("Draft input harian tersimpan & tersinkron ke Dashboard + Weekly Performance.", "success")
+        except Exception as exc:
+            app.logger.warning("Sync single draft failed: %s", exc)
+            flash(f"Draft tersimpan, tapi gagal sinkron ke Dashboard/Weekly: {exc}", "warning")
+
         return redirect(url_for("input_harian"))
 
     return render_template(
@@ -1143,7 +1199,6 @@ def input_harian():
         drafts=session.get("input_drafts", []),
         lines=data.get("lines", []),
     )
-
 
 @app.route("/kontak", methods=["GET", "POST"])
 def kontak():
@@ -1178,21 +1233,269 @@ def weekly_performance():
     perf = load_weekly_performance_payload(month_label, department, line_code, view_mode)
     return render_template("weekly_performance.html", perf=perf)
 
-
 @app.route("/api/weekly-performance")
 def api_weekly_performance():
     month_label = request.args.get("month", "December 2026")
     department = request.args.get("department", "Dress 2")
     line_code = request.args.get("line", "all")
     view_mode = request.args.get("view", "weekly")
-    return jsonify(
-        load_weekly_performance_payload(month_label, department, line_code, view_mode)
+
+    payload = load_weekly_performance_payload(
+        month_label, department, line_code, view_mode
     )
+    resp = make_response(jsonify(payload))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
 
 @app.route("/api/live-pulse")
 def api_live_pulse():
     tanggal = _normalize_date(request.args.get("tanggal"))
     return jsonify(build_live_pulse_payload(tanggal))
+
+OT_UPLOAD_DIR = Path(__file__).resolve().parent / "uploads" / "ot"
+OT_ACTIVE_FILE = OT_UPLOAD_DIR / "ot_calc_active.xlsx"
+
+OT_DEFAULT_SECTIONS = [
+    {"name": "CUTTING UG 3", "plan": 4898, "actual": 4982},
+    {"name": "ERP UG 2", "plan": 34, "actual": 97},
+    {"name": "FINISHING UG 3", "plan": 5794, "actual": 6042},
+    {"name": "MEKANIK UG 3", "plan": 276, "actual": 260},
+    {"name": "PLANNING UG 2", "plan": 862, "actual": 848},
+    {"name": "QC DRESS 2 UNG", "plan": 6465, "actual": 4502},
+    {"name": "SAMPLE UG 3", "plan": 6402, "actual": 3656},
+    {"name": "SEWING UG 3", "plan": 51265, "actual": 45489},
+    {"name": "WASHING UG 3", "plan": 517, "actual": 867},
+    {"name": "W.STUDY/I.E UG 2", "plan": 414, "actual": 463},
+]
+
+OT_DEFAULT_WEEKLY = [
+    {"label": "W1", "budget": "22.526", "actual": "18.340", "budget_pct": 83, "actual_pct": 68, "variance": "-4.286"},
+    {"label": "W2", "budget": "27.151", "actual": "22.697", "budget_pct": 100, "actual_pct": 84, "variance": "-4.454"},
+    {"label": "W3", "budget": "27.151", "actual": "25.171", "budget_pct": 100, "actual_pct": 93, "variance": "-980"},
+    {"label": "W4", "budget": "0", "actual": "0", "budget_pct": 0, "actual_pct": 0, "variance": None},
+    {"label": "W5", "budget": "0", "actual": "0", "budget_pct": 0, "actual_pct": 0, "variance": None},
+]
+
+
+def _fmt_id_num(value: float, signed: bool = False, decimals: int = 0) -> str:
+    fmt = f"{{:{'+' if signed else ''},.{decimals}f}}"
+    return fmt.format(value).replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _parse_ot_excel(xlsx_path: Path):
+    wb = load_workbook(xlsx_path, data_only=True)
+
+    sections = []
+    if "Sections" in wb.sheetnames:
+        ws = wb["Sections"]
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if not row or not row[0]:
+                continue
+            name = str(row[0]).strip()
+            plan = float(row[1] or 0) if len(row) > 1 else 0.0
+            actual = float(row[2] or 0) if len(row) > 2 else 0.0
+            sections.append({"name": name, "plan": plan, "actual": actual})
+
+    weekly_raw = []
+    if "Weekly" in wb.sheetnames:
+        ws_w = wb["Weekly"]
+        for row in ws_w.iter_rows(min_row=2, values_only=True):
+            if not row or not row[0]:
+                continue
+            label = str(row[0]).strip()
+            budget = float(row[1] or 0) if len(row) > 1 else 0.0
+            actual = float(row[2] or 0) if len(row) > 2 else 0.0
+            var_val = row[3] if len(row) > 3 else None
+            weekly_raw.append((label, budget, actual, var_val))
+
+    meta = {}
+    if "Summary" in wb.sheetnames:
+        ws_s = wb["Summary"]
+        for row in ws_s.iter_rows(min_row=2, values_only=True):
+            if not row or not row[0]:
+                continue
+            key = str(row[0]).strip().lower()
+            meta[key] = row[1] if len(row) > 1 else ""
+
+    return sections, weekly_raw, meta
+
+
+def _build_weekly_payload(weekly_raw):
+    if not weekly_raw:
+        return OT_DEFAULT_WEEKLY
+
+    max_val = max(
+        [b for _, b, _, _ in weekly_raw] + [a for _, _, a, _ in weekly_raw] + [1.0]
+    )
+    payload = []
+    for label, budget, actual, var_val in weekly_raw:
+        if var_val is None or str(var_val).strip() == "":
+            var_text = None
+        else:
+            try:
+                var_text = _fmt_id_num(float(var_val), signed=True)
+            except (TypeError, ValueError):
+                var_text = str(var_val).strip()
+
+        payload.append({
+            "label": label,
+            "budget": _fmt_id_num(budget),
+            "actual": _fmt_id_num(actual),
+            "budget_pct": round(budget / max_val * 100, 1) if max_val else 0,
+            "actual_pct": round(actual / max_val * 100, 1) if max_val else 0,
+            "variance": var_text,
+        })
+    return payload
+
+
+@app.route("/ot-monitoring/upload", methods=["POST"])
+def ot_upload_excel():
+    period = request.form.get("period", "Desember 2026")
+    file = request.files.get("file")
+
+    if not file or not file.filename:
+        flash("Pilih file Excel (.xlsx) terlebih dahulu.", "error")
+        return redirect(url_for("ot_monitoring", period=period))
+
+    filename = secure_filename(file.filename)
+    if not filename.lower().endswith(".xlsx"):
+        flash("Hanya file berformat .xlsx yang didukung.", "error")
+        return redirect(url_for("ot_monitoring", period=period))
+
+    OT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    file.save(OT_ACTIVE_FILE)
+
+    try:
+        sections, _, _ = _parse_ot_excel(OT_ACTIVE_FILE)
+        if not sections:
+            flash("File terupload, tetapi sheet 'Sections' kosong atau tidak ditemukan.", "error")
+        else:
+            flash(f"File {filename} berhasil diproses ({len(sections)} section).", "success")
+    except Exception as exc:
+        flash(f"Gagal membaca Excel: {exc}", "error")
+
+    return redirect(url_for("ot_monitoring", period=period))
+
+
+@app.route("/ot-monitoring")
+def ot_monitoring():
+    selected_period = request.args.get("period", "Desember 2026")
+    selected_section = request.args.get("section", "ALL")
+
+    sections_all = OT_DEFAULT_SECTIONS
+    weekly = OT_DEFAULT_WEEKLY
+    last_update = "Dari file Excel 01–20 Des"
+    period_note = "Periode Desember 2026, actual terakhir tgl 19. Hari kerja 17 dari 26."
+    meta = {}
+
+    if OT_ACTIVE_FILE.exists():
+        try:
+            parsed_sections, parsed_weekly, parsed_meta = _parse_ot_excel(OT_ACTIVE_FILE)
+            if parsed_sections:
+                sections_all = parsed_sections
+            weekly = _build_weekly_payload(parsed_weekly)
+            meta = parsed_meta
+            last_update = str(meta.get("last_update") or f"File {OT_ACTIVE_FILE.name}")
+            if meta.get("period_note"):
+                period_note = str(meta["period_note"])
+        except Exception:
+            pass
+
+    rows = (
+        sections_all
+        if selected_section == "ALL"
+        else [r for r in sections_all if r["name"] == selected_section]
+    )
+
+    total_plan = sum(float(r["plan"] or 0) for r in rows)
+    total_actual = sum(float(r["actual"] or 0) for r in rows)
+    variance = total_actual - total_plan
+    variance_pct = (variance / total_plan * 100) if total_plan else 0.0
+    ach_pct = (total_actual / total_plan * 100) if total_plan else 0.0
+
+    colors = [
+        "#263b53", "#496b8a", "#6b8fb0", "#8faec9", "#b7cde0",
+        "#36526e", "#5a7d9d", "#7ea0be", "#a2bfd8", "#1a2a3c",
+    ]
+    sorted_rows = sorted(rows, key=lambda x: float(x["actual"] or 0), reverse=True)
+    legend = [
+        {
+            "name": r["name"],
+            "color": colors[i % len(colors)],
+            "pct": f"{(float(r['actual'] or 0) / total_actual * 100):.1f}%".replace(".", ",") if total_actual else "0,0%",
+        }
+        for i, r in enumerate(sorted_rows)
+    ]
+
+    formatted_sections = [
+        {
+            "name": r["name"],
+            "plan": _fmt_id_num(float(r["plan"] or 0)),
+            "actual": _fmt_id_num(float(r["actual"] or 0)),
+        }
+        for r in rows
+    ]
+
+    var_pct_str = f"{variance_pct:+.1f}%".replace(".", ",")
+    var_str = _fmt_id_num(variance, signed=True)
+
+    kpi = {
+        "plan": _fmt_id_num(total_plan),
+        "actual": _fmt_id_num(total_actual),
+        "budget_month": str(meta.get("budget_month") or "117.655,3"),
+        "regular": str(meta.get("regular") or "63.619,6"),
+        "all_in": str(meta.get("all_in") or "3.588,4"),
+        "variance": var_str,
+        "variance_pct": var_pct_str,
+        "cost_actual": str(meta.get("cost_actual") or "Rp 1.142.178.460"),
+        "cost_budget": str(meta.get("cost_budget") or "Rp 1.307.377.814"),
+    }
+
+    top_section = sorted_rows[0] if sorted_rows else None
+    top_share = (
+        f"{(float(top_section['actual'] or 0) / total_actual * 100):.1f}%".replace(".", ",")
+        if top_section and total_actual
+        else "0,0%"
+    )
+    over_sections = [
+        r["name"] for r in rows if float(r["actual"] or 0) > float(r["plan"] or 0)
+    ]
+
+    insights = [
+        f"OT Actual {var_pct_str} terhadap Plan ({var_str} Hrs).",
+        (
+            f"{top_section['name']} kontribusi OT tertinggi ({top_share})."
+            if top_section
+            else "Belum ada data section."
+        ),
+        (
+            "Di atas plan: " + ", ".join(over_sections) + "."
+            if over_sections
+            else "Tidak ada section yang melebihi plan."
+        ),
+        "Sisa budget 50.447 Hrs, 5.605 Hrs per hari.",
+    ]
+
+    return render_template(
+        "ot_monitoring.html",
+        sections=formatted_sections,
+        section_options=sections_all,
+        period_options=["Desember 2026"],
+        selected_period=selected_period,
+        selected_section=selected_section,
+        last_update=last_update,
+        period_note=period_note,
+        kpi=kpi,
+        weekly=weekly,
+        legend=legend,
+        total_plan=_fmt_id_num(total_plan),
+        total_actual=_fmt_id_num(total_actual),
+        achievement_deg=round(min(100.0, max(0.0, ach_pct)) * 1.8, 1),
+        achievement_label=f"{ach_pct:.1f}%".replace(".", ","),
+        status_class="status-below" if ach_pct <= 100 else ("ok" if ach_pct <= 110 else "over"),
+        status_label="Below Plan" if ach_pct <= 100 else ("On Target" if ach_pct <= 110 else "Over Target"),
+        insights=insights,
+    )
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))

@@ -7,9 +7,10 @@
 {% endblock %}
 
 {% block content %}
-  {% set filters = perf.filters if perf and perf.filters else {} %}
-  {% set kpi = perf.kpi if perf and perf.kpi else {} %}
-  {% set rows = perf.rows if perf and perf.rows else [] %}
+  {% set perf = perf if perf is mapping else {} %}
+  {% set filters = perf.get('filters') if perf.get('filters') is mapping else {} %}
+  {% set kpi = perf.get('kpi') if perf.get('kpi') is mapping else {} %}
+  {% set rows = perf.get('rows') if perf.get('rows') is sequence else [] %}
   {% set active_month = filters.get('month', 'December 2026') %}
   {% set active_dept = filters.get('department', 'Dress 2') %}
   {% set active_line = filters.get('line', 'all') %}
@@ -117,9 +118,9 @@
             {% for r in rows %}
             <tr>
               <td class="week-col">{{ r.week_label }}</td>
-              <td>{{ "{:,.0f}".format(r.weekly_plan | default(0)) }}</td>
-              <td>{{ "{:,.0f}".format(r.weekly_actual) if r.weekly_actual is not none else "-" }}</td>
-              <td>{{ "{:,.0f}".format(r.cumm_plan | default(0)) }}</td>
+              <td>{{ "{:,.0f}".format((r.weekly_plan or 0) | float) }}</td>
+              <td>{{ "{:,.0f}".format((r.weekly_actual) | float) if r.weekly_actual is not none else "-" }}</td>
+              <td>{{ "{:,.0f}".format((r.cumm_plan or 0) | float) }}</td>
             </tr>
             {% else %}
             <tr>
@@ -144,7 +145,7 @@
       <div class="kpi-item">
         <div class="kpi-icon">📊</div>
         <div class="kpi-text">
-          {% set variance = kpi.get('variance', 0) | int %}
+          {% set variance = (kpi.get('variance', 0) or 0) | float | int %}
           {% set var_cls = 'text-danger' if variance < 0 else 'text-success' %}
           <p class="kpi-highlight" id="kpiVarianceText">
             Actual is <span class="{{ var_cls }}">{{ "{:+,}".format(variance) }}</span> pcs vs plan
@@ -170,12 +171,9 @@
     <!-- Action Buttons -->
     <div class="action-bar">
       <button type="button" class="btn btn-outline" id="btnRefresh">↻ Refresh</button>
-      <button type="button" class="btn btn-primary" onclick="alert('Fitur upload Excel siap dihubungkan ke backend!')">
-        UPLOAD EXCEL DATA
-      </button>
-      <button type="button" class="btn btn-outline" onclick="alert('Export Excel')">Export Excel</button>
-      <button type="button" class="btn btn-outline" onclick="window.print()">Download PDF</button>
-      <button type="button" class="btn btn-outline" onclick="toggleFullScreen()">Full screen</button>
+      <button type="button" class="btn btn-outline" id="btnExportExcel">Export Excel</button>
+      <button type="button" class="btn btn-outline" id="btnPrintPdf">Download PDF</button>
+      <button type="button" class="btn btn-outline" id="btnFullscreen">Full screen</button>
     </div>
 
   </div>
@@ -183,10 +181,15 @@
 
 {% block extra_scripts %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script id="weeklyPerfData" type="application/json">{{ perf | tojson }}</script>
+  <script id="weeklyPerfData" type="application/json">{{ perf | default({}) | tojson }}</script>
   <script>
     (() => {
-      const initialPerf = JSON.parse(document.getElementById('weeklyPerfData')?.textContent || '{}');
+      let initialPerf = {};
+      try {
+        initialPerf = JSON.parse(document.getElementById('weeklyPerfData')?.textContent || '{}') || {};
+      } catch (_) {
+        initialPerf = {};
+      }
       const chartData = initialPerf.chart || {};
 
       const escapeHtml = (v) =>
@@ -199,7 +202,7 @@
       const cumCtx = document.getElementById('cumulativeChart')?.getContext('2d');
       const avgCtx = document.getElementById('averageChart')?.getContext('2d');
 
-      const cumChart = cumCtx ? new Chart(cumCtx, {
+      const cumChart = (typeof Chart !== 'undefined' && cumCtx) ? new Chart(cumCtx, {
         type: 'line',
         data: {
           labels: chartData.labels || [],
@@ -237,7 +240,7 @@
         }
       }) : null;
 
-      const avgChart = avgCtx ? new Chart(avgCtx, {
+      const avgChart = (typeof Chart !== 'undefined' && avgCtx) ? new Chart(avgCtx, {
         type: 'bar',
         data: {
           labels: chartData.labels || [],
@@ -277,7 +280,10 @@
       const tbodyEl = document.querySelector('#cardSummary tbody');
       const refreshBtn = document.getElementById('btnRefresh');
 
-      const fmt = (n) => Number(n ?? 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+      const fmt = (n) => {
+        const num = Number(n ?? 0);
+        return Number.isFinite(num) ? num.toLocaleString('en-US', { maximumFractionDigits: 0 }) : '0';
+      };
 
       const scrollToViewSection = (viewVal) => {
         const targetId =
@@ -290,7 +296,7 @@
       };
 
       const applyPayload = (p) => {
-        if (!p) return;
+        if (!p || typeof p !== 'object') return;
 
         if (subtitleEl && p.filters) {
           subtitleEl.textContent = `${String(p.filters.department || '').toUpperCase()} | INDUSTRIAL ENGINEERING | ${String(p.filters.month || '').toUpperCase()}`;
@@ -343,30 +349,35 @@
         }
       };
 
+      let isFetching = false;
       const fetchFiltered = async (syncUrl = true) => {
-        const params = new URLSearchParams({
+        if (isFetching) return;
+        isFetching = true;
+
+        const baseParams = {
           month: monthEl?.value || 'December 2026',
           department: deptEl?.value || 'Dress 2',
           line: lineEl?.value || 'all',
           view: viewEl?.value || 'weekly',
-        });
+        };
+        const urlParams = new URLSearchParams(baseParams);
+        const apiParams = new URLSearchParams({ ...baseParams, _ts: String(Date.now()) });
 
         if (syncUrl) {
-          history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+          history.replaceState(null, '', `${window.location.pathname}?${urlParams.toString()}`);
         }
 
         if (refreshBtn) refreshBtn.disabled = true;
         try {
-          const res = await fetch(`/api/weekly-performance?${params.toString()}`, { cache: 'no-store' });
-          if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
-          }
+          const res = await fetch(`/api/weekly-performance?${apiParams.toString()}`, { cache: 'no-store' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           applyPayload(await res.json());
         } catch (err) {
           console.error('Gagal memuat data weekly performance:', err);
           const badgeEl = document.getElementById('sourceBadge');
           if (badgeEl) badgeEl.textContent = 'SYNC ERROR';
         } finally {
+          isFetching = false;
           if (refreshBtn) refreshBtn.disabled = false;
         }
       };
@@ -382,13 +393,33 @@
 
       refreshBtn?.addEventListener('click', () => fetchFiltered(true));
 
-      window.toggleFullScreen = () => {
+      document.getElementById('btnExportExcel')?.addEventListener('click', () => {
+        const params = new URLSearchParams({
+          month: monthEl?.value || 'December 2026',
+          department: deptEl?.value || 'Dress 2',
+          line: lineEl?.value || 'all',
+        });
+        // Ganti ke endpoint export Excel jika sudah tersedia di app.py
+        alert(`Export Excel untuk ${params.get('month')} (${params.get('department')}) belum dihubungkan ke backend.`);
+      });
+
+      document.getElementById('btnPrintPdf')?.addEventListener('click', () => window.print());
+
+      document.getElementById('btnFullscreen')?.addEventListener('click', () => {
         if (!document.fullscreenElement) {
           document.documentElement.requestFullscreen?.();
         } else {
           document.exitFullscreen?.();
         }
-      };
+      });
+
+      let lastVisibleFetch = 0;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - lastVisibleFetch > 4000) {
+          lastVisibleFetch = Date.now();
+          fetchFiltered(false);
+        }
+      });
     })();
   </script>
 {% endblock %}
