@@ -6,19 +6,19 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/weekly_performance.css') }}?v=20261228">
   <style>
     .wp-d2-wrap {
-      --wp-navy: #263B53;
-      --wp-navy-dark: #182738;
-      --wp-steel: #496B8A;
-      --wp-slate: #7C8DA6;
-      --wp-teal: #2A9D8F;
+      --wp-navy: #0d3b75;
+      --wp-navy-dark: #062a54;
+      --wp-steel: #1c5394;
+      --wp-slate: #4c84c4;
+      --wp-teal: #2563eb;
       --wp-surface: #FFFFFF;
-      --wp-soft: #F8FAFC;
-      --wp-line: #D7E1EB;
-      --wp-ink: #1B2A3A;
-      --wp-muted: #5F7285;
+      --wp-soft: #F8FBFF;
+      --wp-line: #D5E0EC;
+      --wp-ink: #16263B;
+      --wp-muted: #475569;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
       padding-bottom: 32px;
       color: var(--wp-ink);
     }
@@ -30,12 +30,13 @@
       gap: 16px;
       flex-wrap: wrap;
       background:
-        radial-gradient(circle at 92% 20%, rgba(174, 198, 212, 0.22), transparent 46%),
-        linear-gradient(135deg, var(--wp-navy-dark) 0%, var(--wp-navy) 58%, var(--wp-steel) 100%);
+        linear-gradient(90deg, #0d3b75 0%, #1c5394 38%, #346fb2 76%, #4c84c4 100%),
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0 8px, transparent 8px 16px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       color: #FFFFFF;
       border-radius: 14px;
-      padding: 18px 22px;
-      box-shadow: 0 8px 24px rgba(38, 59, 83, 0.14);
+      padding: 18px 24px;
+      box-shadow: 0 10px 24px rgba(13, 59, 117, 0.2);
     }
 
     .wp-hero-left {
@@ -45,11 +46,11 @@
     }
 
     .wp-hero-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 11px;
-      background: rgba(255, 255, 255, 0.14);
-      border: 1px solid rgba(255, 255, 255, 0.22);
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.26);
       display: grid;
       place-items: center;
       flex-shrink: 0;
@@ -57,18 +58,30 @@
 
     .wp-hero h1 {
       margin: 0;
-      font-size: 1.28rem;
+      font-size: 1.32rem;
       font-weight: 800;
-      letter-spacing: 0.02em;
+      letter-spacing: 0.01em;
       color: #FFFFFF;
     }
 
     .wp-hero-sub {
       margin: 3px 0 0;
       font-size: 0.78rem;
-      letter-spacing: 0.05em;
-      color: rgba(255, 255, 255, 0.84);
+      letter-spacing: 0.06em;
+      color: rgba(235, 244, 255, 0.9);
       font-weight: 600;
+    }
+
+    .wp-d2-wrap .source-badge {
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      backdrop-filter: blur(6px);
+      color: #FFFFFF;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
     }
 
     .wp-filter-bar {
@@ -79,7 +92,7 @@
       border: 1px solid var(--wp-line);
       border-radius: 12px;
       padding: 12px 14px;
-      box-shadow: 0 2px 10px rgba(38, 59, 83, 0.05);
+      box-shadow: 0 4px 12px rgba(13, 59, 117, 0.05);
     }
 
     .wp-filter-box {
@@ -101,22 +114,22 @@
       border-radius: 8px;
       padding: 8px 10px;
       background: var(--wp-soft);
-      color: var(--wp-ink);
+      color: var(--wp-navy-dark);
       font-size: 0.86rem;
-      font-weight: 600;
+      font-weight: 700;
       outline: none;
     }
 
     .wp-filter-box select:focus {
-      border-color: var(--wp-steel);
+      border-color: var(--wp-slate);
       background: var(--wp-surface);
-      box-shadow: 0 0 0 3px rgba(73, 107, 138, 0.14);
+      box-shadow: 0 0 0 3px rgba(52, 111, 178, 0.16);
     }
 
     .wp-grid-charts {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
+      gap: 12px;
     }
 
     .wp-card {
@@ -124,7 +137,7 @@
       border: 1px solid var(--wp-line);
       border-radius: 12px;
       overflow: hidden;
-      box-shadow: 0 2px 10px rgba(38, 59, 83, 0.05);
+      box-shadow: 0 4px 12px rgba(13, 59, 117, 0.05);
     }
 
     .wp-card-head {
@@ -132,9 +145,11 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 13px 16px;
-      border-bottom: 1px solid var(--wp-line);
-      background: #FAFCFE;
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      background:
+        linear-gradient(90deg, #0d3b75 0%, #1c5394 42%, #346fb2 78%, #4c84c4 100%),
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0 8px, transparent 8px 16px);
     }
 
     .wp-card-title {
@@ -148,7 +163,7 @@
       font-size: 0.88rem;
       font-weight: 800;
       letter-spacing: 0.03em;
-      color: var(--wp-navy);
+      color: #FFFFFF;
     }
 
     .wp-legend-inline {
@@ -156,8 +171,8 @@
       align-items: center;
       gap: 10px;
       font-size: 0.74rem;
-      font-weight: 600;
-      color: var(--wp-muted);
+      font-weight: 700;
+      color: rgba(235, 244, 255, 0.92);
     }
 
     .wp-legend-inline i {
@@ -166,6 +181,7 @@
       height: 9px;
       border-radius: 2px;
       margin-right: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
     }
 
     .wp-chart-body {
@@ -195,12 +211,12 @@
 
     .wp-table-body td {
       padding: 10px 16px;
-      border-bottom: 1px solid #EEF2F6;
+      border-bottom: 1px solid #E2E8F0;
       font-variant-numeric: tabular-nums;
     }
 
     .wp-table-body tbody tr:hover {
-      background: #F4F7FA;
+      background: #EFF6FF;
     }
 
     .wp-kpi-strip {
@@ -218,12 +234,12 @@
       display: flex;
       flex-direction: column;
       gap: 5px;
-      box-shadow: 0 2px 10px rgba(38, 59, 83, 0.05);
+      box-shadow: 0 4px 12px rgba(13, 59, 117, 0.05);
     }
 
     .wp-kpi-box:nth-child(2) { border-top-color: var(--wp-steel); }
-    .wp-kpi-box:nth-child(3) { border-top-color: var(--wp-teal); }
-    .wp-kpi-box:nth-child(4) { border-top-color: var(--wp-slate); }
+    .wp-kpi-box:nth-child(3) { border-top-color: var(--wp-slate); }
+    .wp-kpi-box:nth-child(4) { border-top-color: var(--wp-teal); }
 
     .wp-kpi-label {
       font-size: 0.72rem;
@@ -236,7 +252,7 @@
     .wp-kpi-value {
       font-size: 1.35rem;
       font-weight: 800;
-      color: var(--wp-navy);
+      color: var(--wp-navy-dark);
       font-variant-numeric: tabular-nums;
     }
 
@@ -268,14 +284,14 @@
     }
 
     .wp-btn:hover {
-      background: #EEF3F8;
-      border-color: var(--wp-steel);
+      background: #EFF6FF;
+      border-color: var(--wp-slate);
     }
 
     .wp-toast {
       font-size: 0.8rem;
-      font-weight: 600;
-      color: var(--wp-muted);
+      font-weight: 700;
+      color: var(--wp-navy);
       margin-right: auto;
     }
 
@@ -373,8 +389,8 @@
             <h2>CUMULATIVE PLAN VS ACTUAL</h2>
           </div>
           <div class="wp-legend-inline">
-            <span><i style="background:#496B8A"></i>Plan</span>
-            <span><i style="background:#263B53"></i>Actual</span>
+            <span><i style="background:#60A5FA"></i>Plan</span>
+            <span><i style="background:#062A54"></i>Actual</span>
           </div>
         </div>
         <div class="wp-chart-body">
@@ -388,8 +404,8 @@
             <h2>WEEKLY AVERAGE PLAN VS ACTUAL</h2>
           </div>
           <div class="wp-legend-inline">
-            <span><i style="background:#7C8DA6"></i>Plan</span>
-            <span><i style="background:#2A9D8F"></i>Actual</span>
+            <span><i style="background:#93C5FD"></i>Plan</span>
+            <span><i style="background:#1D4ED8"></i>Actual</span>
           </div>
         </div>
         <div class="wp-chart-body">
@@ -497,8 +513,8 @@
             {
               label: 'Plan',
               data: chartData.cumm_plan || [],
-              borderColor: '#496B8A',
-              backgroundColor: 'rgba(73, 107, 138, 0.14)',
+              borderColor: '#4C84C4',
+              backgroundColor: 'rgba(76, 132, 196, 0.16)',
               borderWidth: 2.5,
               pointRadius: 4,
               fill: true,
@@ -507,8 +523,8 @@
             {
               label: 'Actual',
               data: chartData.cumm_actual || [],
-              borderColor: '#263B53',
-              backgroundColor: '#263B53',
+              borderColor: '#0D3B75',
+              backgroundColor: '#0D3B75',
               borderWidth: 3,
               pointRadius: 5,
               tension: 0.25
@@ -522,7 +538,7 @@
           scales: {
             y: {
               beginAtZero: true,
-              grid: { color: '#EEF2F6' },
+              grid: { color: '#E2E8F0' },
               title: { display: true, text: 'Quantity (pcs)', font: { weight: 'bold' } }
             },
             x: { grid: { display: false } }
@@ -538,13 +554,13 @@
             {
               label: 'Plan',
               data: chartData.avg_plan || [],
-              backgroundColor: '#7C8DA6',
+              backgroundColor: '#93C5FD',
               borderRadius: 5
             },
             {
               label: 'Actual',
               data: chartData.avg_actual || [],
-              backgroundColor: '#2A9D8F',
+              backgroundColor: '#1C5394',
               borderRadius: 5
             }
           ]
@@ -556,7 +572,7 @@
           scales: {
             y: {
               beginAtZero: true,
-              grid: { color: '#EEF2F6' },
+              grid: { color: '#E2E8F0' },
               title: { display: true, text: 'Average Qty per Day (pcs)', font: { weight: 'bold' } }
             },
             x: { grid: { display: false } }

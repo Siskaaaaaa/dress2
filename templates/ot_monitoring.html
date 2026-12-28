@@ -5,73 +5,77 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/live_pulse.css') }}?v=20261221f">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/ot_monitoring.css') }}?v=20261228">
 <style>
-  /* Upgrade layout OT Monitoring (bisa dipindah ke ot_monitoring.css nanti) */
-  .ot-pro-wrap { display: flex; flex-direction: column; gap: 16px; padding-bottom: 32px; }
+  /* Disamakan ke tema Dress 2 Reference Navy & Soft Blue */
+  .ot-pro-wrap { display: flex; flex-direction: column; gap: 14px; padding-bottom: 32px; }
   .ot-pro-hero {
     display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-    background: linear-gradient(135deg, #263B53 0%, #334E68 100%);
-    color: #fff; border-radius: 14px; padding: 18px 22px;
-    box-shadow: 0 8px 24px rgba(38, 59, 83, 0.16);
+    background:
+      linear-gradient(90deg, #0d3b75 0%, #1c5394 38%, #346fb2 76%, #4c84c4 100%),
+      repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0 8px, transparent 8px 16px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff; border-radius: 14px; padding: 18px 24px;
+    box-shadow: 0 10px 24px rgba(13, 59, 117, 0.2);
   }
-  .ot-pro-hero h1 { margin: 2px 0 4px; font-size: 1.35rem; font-weight: 700; color: #fff; }
-  .ot-pro-hero .ot-eyebrow { margin: 0; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: #AEC6D4; font-weight: 600; }
-  .ot-pro-hero .ot-sub { margin: 0; font-size: 0.82rem; color: rgba(255,255,255,0.8); }
+  .ot-pro-hero h1 { margin: 2px 0 4px; font-size: 1.35rem; font-weight: 800; color: #fff; }
+  .ot-pro-hero .ot-eyebrow { margin: 0; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(235,244,255,0.88); font-weight: 700; }
+  .ot-pro-hero .ot-sub { margin: 0; font-size: 0.82rem; color: rgba(235,244,255,0.88); }
   .ot-pro-hero-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .ot-hero-chip {
-    background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);
-    color: #fff; padding: 6px 12px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+    background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.26);
+    backdrop-filter: blur(6px);
+    color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 0.76rem; font-weight: 700;
   }
   .ot-btn-upload-toggle {
-    background: #fff; color: #263B53; border: none; border-radius: 8px; padding: 7px 14px;
+    background: #fff; color: #0d3b75; border: none; border-radius: 9px; padding: 8px 14px;
     font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
   }
-  .ot-btn-upload-toggle:hover { background: #F1F5F9; }
+  .ot-btn-upload-toggle:hover { background: #eff6ff; }
 
   /* Toolbar Filter */
   .ot-toolbar {
-    background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px 16px;
+    background: #fff; border: 1px solid #d5e0ec; border-radius: 12px; padding: 12px 16px;
     display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 4px 12px rgba(13, 59, 117, 0.05);
   }
   .ot-toolbar-form { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
   .ot-tf-item { display: flex; align-items: center; gap: 8px; }
   .ot-tf-item label { font-size: 0.78rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.04em; }
   .ot-tf-item select {
-    padding: 7px 12px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.84rem;
-    color: #1E293B; background: #F8FAFC; min-width: 160px; font-weight: 600;
+    padding: 7px 12px; border: 1px solid #d5e0ec; border-radius: 8px; font-size: 0.84rem;
+    color: #062a54; background: #f8fbff; min-width: 160px; font-weight: 700;
   }
   .ot-toolbar-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 
   /* Upload Collapsible Panel */
   .ot-upload-panel {
-    background: #F8FAFC; border: 1px dashed #94A3B8; border-radius: 12px; padding: 16px 18px;
+    background: #f8fbff; border: 1.5px dashed #93c5fd; border-radius: 12px; padding: 16px 18px;
   }
   .ot-upload-panel[hidden] { display: none; }
 
   /* KPI Grid */
-  .ot-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .ot-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .ot-kpi-card {
-    background: #fff; border: 1px solid #E2E8F0; border-top: 3px solid var(--kc, #263B53);
-    border-radius: 12px; padding: 16px 18px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    background: #fff; border: 1px solid #d5e0ec; border-top: 3px solid var(--kc, #0d3b75);
+    border-radius: 12px; padding: 16px 18px; box-shadow: 0 4px 12px rgba(13, 59, 117, 0.05);
     display: flex; flex-direction: column; gap: 6px;
   }
-  .ot-kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 0.76rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.04em; }
-  .ot-kpi-val { font-size: 1.5rem; font-weight: 800; color: #0F172A; font-variant-numeric: tabular-nums; line-height: 1.2; }
-  .ot-kpi-val small { font-size: 0.82rem; font-weight: 600; color: #64748B; margin-left: 2px; }
-  .ot-kpi-foot { font-size: 0.76rem; color: #475569; padding-top: 6px; border-top: 1px solid #F1F5F9; }
+  .ot-kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 0.76rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.04em; }
+  .ot-kpi-val { font-size: 1.5rem; font-weight: 800; color: #062a54; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .ot-kpi-val small { font-size: 0.82rem; font-weight: 600; color: #475569; margin-left: 2px; }
+  .ot-kpi-foot { font-size: 0.76rem; color: #475569; padding-top: 6px; border-top: 1px solid #e2e8f0; }
 
   /* Asymmetric Grids */
-  .ot-grid-main { display: grid; grid-template-columns: 1.65fr 1fr; gap: 14px; }
-  .ot-grid-mid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; }
+  .ot-grid-main { display: grid; grid-template-columns: 1.65fr 1fr; gap: 12px; }
+  .ot-grid-mid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 12px; }
   .ot-card {
-    background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    background: #fff; border: 1px solid #d5e0ec; border-radius: 12px; padding: 18px;
+    box-shadow: 0 4px 12px rgba(13, 59, 117, 0.05);
   }
-  .ot-card-accent { border-left: 4px solid #263B53; }
+  .ot-card-accent { border-left: 4px solid #0d3b75; }
   .ot-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-  .ot-card-head h2 { margin: 0; font-size: 1rem; font-weight: 700; color: #0F172A; }
-  .ot-card-head p { margin: 2px 0 0; font-size: 0.78rem; color: #64748B; }
-  .ot-chip-soft { background: #EEF2F6; color: #263B53; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+  .ot-card-head h2 { margin: 0; font-size: 1rem; font-weight: 800; color: #0d3b75; }
+  .ot-card-head p { margin: 2px 0 0; font-size: 0.78rem; color: #475569; }
+  .ot-chip-soft { background: #eff6ff; color: #0d3b75; border: 1px solid #bfdbfe; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
 
   /* Responsive */
   @media (max-width: 1100px) {
@@ -189,7 +193,7 @@
 
   <!-- KPI ROW -->
   <section class="ot-kpi-grid" id="otKpiSection">
-    <div class="ot-kpi-card" style="--kc:#263B53">
+    <div class="ot-kpi-card" style="--kc:#0d3b75">
       <div class="ot-kpi-top">
         <span>Total OT Plan</span>
         <span class="ot-chip-soft">Plan</span>
@@ -198,7 +202,7 @@
       <div class="ot-kpi-foot">Budget sebulan {{ kpi.get('budget_month', '0') }}</div>
     </div>
 
-    <div class="ot-kpi-card" style="--kc:#496B8A">
+    <div class="ot-kpi-card" style="--kc:#1c5394">
       <div class="ot-kpi-top">
         <span>Total OT Actual</span>
         <span class="ot-chip-soft">Actual</span>
@@ -207,7 +211,7 @@
       <div class="ot-kpi-foot">Reguler {{ kpi.get('regular', '0') }}, All In {{ kpi.get('all_in', '0') }}</div>
     </div>
 
-    <div class="ot-kpi-card" style="--kc:#2A9D8F">
+    <div class="ot-kpi-card" style="--kc:#2563eb">
       <div class="ot-kpi-top">
         <span>Variance</span>
         <span class="ot-chip-soft">{{ kpi.get('variance_pct', '0%') }}</span>
@@ -216,7 +220,7 @@
       <div class="ot-kpi-foot">Status: {{ status_label | default('Summary') }}</div>
     </div>
 
-    <div class="ot-kpi-card" style="--kc:#64748B">
+    <div class="ot-kpi-card" style="--kc:#4c84c4">
       <div class="ot-kpi-top">
         <span>OT Cost (Actual)</span>
         <span class="ot-chip-soft">Cost</span>
@@ -232,7 +236,7 @@
       <div class="ot-card-head">
         <div>
           <h2>OT Trend (Weekly)</h2>
-          <p>Navy: Budget · Steel: Actual · Variance di bawah label minggu</p>
+          <p>Navy: Budget · Blue: Actual · Variance di bawah label minggu</p>
         </div>
       </div>
       <div class="ot-weekly-bars">
