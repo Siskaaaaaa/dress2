@@ -1212,6 +1212,132 @@ def kontak():
     return render_template("kontak.html")
 
 
+import json
+from flask import jsonify, render_template, request
+
+DEFAULT_WEEKLY_SHIPMENT = {
+    "w": [
+        {"sew": [0, 0], "tra": [0, 0], "pol": [0, 0], "shp": [0, 0]},
+        {"sew": [0, 0], "tra": [0, 0], "pol": [0, 0], "shp": [0, 0]},
+        {"sew": [0, 0], "tra": [0, 0], "pol": [0, 0], "shp": [0, 0]},
+        {"sew": [0, 0], "tra": [0, 0], "pol": [0, 0], "shp": [0, 0]},
+        {"sew": [0, 0], "tra": [0, 0], "pol": [0, 0], "shp": [0, 0]},
+    ],
+    "lim": [0, 0, 0],
+    "upd": "",
+}
+
+
+def _is_valid_weekly_shipment_payload(payload) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    weeks = payload.get("w")
+    limits = payload.get("lim")
+    if not isinstance(weeks, list) or len(weeks) != 5:
+        return False
+    if not isinstance(limits, list) or len(limits) != 3:
+        return False
+    keys = ("sew", "tra", "pol", "shp")
+    for week in weeks:
+        if not isinstance(week, dict):
+            return False
+        for k in keys:
+            pair = week.get(k)
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or not all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+                    for v in pair
+                )
+            ):
+                return False
+    if not all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+        for v in limits
+    ):
+        return False
+    return True
+
+
+def _ensure_weekly_shipment_table(conn) -> None:
+    with conn.cursor() as cur:
+        if USE_POSTGRES:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS weekly_shipment_state (
+                    id INTEGER PRIMARY KEY,
+                    payload_json JSONB NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+        else:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS weekly_shipment_state (
+                    id INT PRIMARY KEY,
+                    payload_json LONGTEXT NOT NULL,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                )
+                """
+            )
+    conn.commit()
+
+
+def _load_weekly_shipment_state() -> dict | None:
+    conn = get_db_conn()
+    try:
+        _ensure_weekly_shipment_table(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT payload_json FROM weekly_shipment_state WHERE id = 1")
+            row = cur.fetchone()
+        conn.commit()
+        if not row:
+            return None
+        raw = row["payload_json"] if isinstance(row, dict) else row[0]
+        data = json.loads(raw) if isinstance(raw, str) else raw
+        if _is_valid_weekly_shipment_payload(data):
+            return data
+        return None
+    finally:
+        conn.close()
+
+
+def _save_weekly_shipment_state(payload: dict) -> None:
+    conn = get_db_conn()
+    try:
+        _ensure_weekly_shipment_table(conn)
+        serialized = json.dumps(payload, ensure_ascii=False)
+        with conn.cursor() as cur:
+            if USE_POSTGRES:
+                cur.execute(
+                    """
+                    INSERT INTO weekly_shipment_state (id, payload_json, updated_at)
+                    VALUES (1, %s::jsonb, NOW())
+                    ON CONFLICT (id) DO UPDATE SET
+                        payload_json = EXCLUDED.payload_json,
+                        updated_at = NOW()
+                    """,
+                    (serialized,),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO weekly_shipment_state (id, payload_json)
+                    VALUES (1, %s)
+                    ON DUPLICATE KEY UPDATE payload_json = VALUES(payload_json)
+                    """,
+                    (serialized,),
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 @app.route("/weekly-shipment")
 def weekly_shipment():
     tanggal = _normalize_date(request.args.get("tanggal"))
@@ -1224,6 +1350,33 @@ def weekly_shipment():
     )
 
 
+@app.route("/api/weekly-shipment", methods=["GET", "POST"])
+def api_weekly_shipment():
+    if request.method == "GET":
+        try:
+            data = _load_weekly_shipment_state()
+            if data is not None:
+                return jsonify(data), 200
+        except Exception as exc:
+            app.logger.warning("Weekly shipment GET fallback to default: %s", exc)
+        return jsonify(DEFAULT_WEEKLY_SHIPMENT), 200
+
+    payload = request.get_json(silent=True)
+    if not _is_valid_weekly_shipment_payload(payload):
+        return (
+            jsonify({"error": "Payload tidak valid. Pastikan w (5 minggu) dan lim (3 batas) >= 0."}),
+            400,
+        )
+
+    payload["upd"] = str(payload.get("upd") or "").strip() or datetime.now(WIB).strftime("%d %b %Y %H:%M")
+    try:
+        _save_weekly_shipment_state(payload)
+    except Exception as exc:
+        app.logger.exception("Weekly shipment POST failed")
+        return jsonify({"error": f"{_db_error_message()} ({exc})"}), 500
+
+    return jsonify({"status": "ok", "data": payload}), 200
+    
 @app.route("/weekly-performance")
 def weekly_performance():
     month_label = (request.args.get("month") or "December 2026").strip()
