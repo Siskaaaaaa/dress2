@@ -21,6 +21,12 @@
     <div class="ws-sp">
       <span class="ws-pill">W1 – W5</span>
       <span class="ws-pill ws-pill-muted" id="upd"></span>
+      <input type="date" id="histDate" class="ws-pill" aria-label="Cari histori berdasarkan tanggal">
+      <select id="histSelect" class="ws-pill" aria-label="Riwayat tanggal data">
+        <option value="">Data Aktif (Terbaru)</option>
+      </select>
+      <button type="button" class="ws-btn ws-btn-ghost hid" id="clearHistDate">Reset Tgl</button>
+      <button type="button" class="ws-btn ws-btn-ghost hid" id="restoreHist">Jadikan Aktif</button>
       <div class="ws-clock-pill" aria-label="Jam real-time WIB">
         <span class="ws-clock-dot" aria-hidden="true"></span>
         <span id="liveClock" class="ws-clock-digits">--:--:--</span>
@@ -146,6 +152,11 @@
   const tickClock = () => { if (clockEl) clockEl.textContent = clockFmt.format(new Date()).replaceAll(".", ":"); };
   tickClock(); setInterval(tickClock, 1000);
 
+  const dateFmt = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric"
+  });
+  const todayDateStr = () => dateFmt.format(new Date());
+
   const shell = document.querySelector(".d2-ref-shell");
   document.querySelectorAll("[data-d2-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -189,6 +200,8 @@
   };
 
   let S = structuredClone(DEF);
+  let activeHistoryId = null;
+  let allHistoryItems = [];
 
   const $ = (id) => document.getElementById(id);
   const f = (n) => Math.round(n).toLocaleString("en-US");
@@ -197,10 +210,42 @@
   const cum = (k,j) => { let s = 0; return S.w.map((w) => s += w[k][j]); };
   const bal = (a,b) => { const x = cum(a,1), y = cum(b,1); return x.map((v,i) => v - y[i]); };
 
-  function render() {
-    $("upd").textContent = S.upd ? "Updated " + S.upd : "Belum ada update";
+  const histDate = $("histDate");
+  const histSelect = $("histSelect");
+  const clearHistDateBtn = $("clearHistDate");
+  const restoreBtn = $("restoreHist");
 
-    // 1. KPI Cards (Clean white, crisp border, thin progress bar)
+  const MONTHS_ID = {
+    jan: "01", feb: "02", mar: "03", apr: "04", mei: "05", may: "05",
+    jun: "06", jul: "07", agu: "08", aug: "08", sep: "09", okt: "10",
+    oct: "10", nov: "11", des: "12", dec: "12"
+  };
+
+  function extractDateOnly(raw) {
+    const str = String(raw || "").trim();
+    if (!str) return "";
+    const withoutZone = str.replace(/\s*WIB$/i, "").trim();
+    const matchDate = withoutZone.match(/(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})/);
+    return matchDate ? matchDate[1] : withoutZone.split(/\s+\d{1,2}:\d{2}/)[0].trim();
+  }
+
+  function toIsoDate(raw) {
+    const d = extractDateOnly(raw);
+    if (!d) return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    const slash = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (slash) return `${slash[3]}-${slash[2].padStart(2, "0")}-${slash[1].padStart(2, "0")}`;
+    const named = d.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})$/);
+    if (named) {
+      const m = MONTHS_ID[named[2].slice(0, 3).toLowerCase()];
+      if (m) return `${named[3]}-${m}-${named[1].padStart(2, "0")}`;
+    }
+    return "";
+  }
+
+  function render() {
+    $("upd").textContent = S.upd ? "Updated " + extractDateOnly(S.upd) : "Belum ada update";
+
     const ord = [3,0,1,2];
     $("kp").innerHTML = ord.map((o) => {
       const p = P[o], t = T(p.k), a = t.p ? t.a / t.p : 0;
@@ -221,7 +266,6 @@
         </div>`;
     }).join("");
 
-    // 2. Weekly Trend Line Chart
     const W=680, H=260, L=52, R=20, Tp=20, Bt=30;
     const maxV = Math.max(16000, ...S.w.flatMap(w => P.map(p => w[p.k][1]))) * 1.05;
     const Y = v => Tp + (H-Tp-Bt)*(1 - v/maxV);
@@ -245,7 +289,6 @@
     }
     $("tr").innerHTML = s + "</svg>";
 
-    // 3. Balance Analysis (Clean horizontal metric bars instead of bulky gauges)
     const B = [bal("sew","tra"), bal("tra","pol"), bal("pol","shp")], cur = B.map(b => b[4]);
     const names = ["Sewing → Transfer", "Transfer → Polybag", "Polybag → Shipment"];
     $("ga").innerHTML = [0,1,2].map((i) => {
@@ -266,7 +309,6 @@
         </div>`;
     }).join("");
 
-    // 4. Weekly Detail Table
     let h = `<table class="ws-table"><thead><tr><th rowspan="2">Week</th>` +
       P.map(p => `<th colspan="4">${p.n}</th>`).join("") +
       `</tr><tr>` + P.map(() => ["Plan","Actual","Var","Achv"].map(x => `<th class="sub">${x}</th>`).join("")).join("") + `</tr></thead><tbody>`;
@@ -279,7 +321,6 @@
     h += `</tbody><tfoot><tr><td>TOTAL</td>${P.map(p => { const t = T(p.k); return cell(t.p, t.a); }).join("")}</tr></tfoot></table>`;
     $("tb").innerHTML = h;
 
-    // 5. Production Flow (Minimalist linear nodes)
     let fl = "";
     P.forEach((p,i) => {
       const t = T(p.k), r = t.p ? t.a / t.p : 0;
@@ -292,7 +333,6 @@
     });
     $("fl").innerHTML = fl;
 
-    // 6. WIP Bar Chart (Transfer vs Polybag)
     const tb = B[1], mx = Math.max(...tb, 1) * 1.25;
     let w = `<svg viewBox="0 0 360 155" class="ws-svg">`;
     tb.forEach((v,i) => {
@@ -303,7 +343,6 @@
     });
     $("wp").innerHTML = w + `<line x1="12" x2="348" y1="122" y2="122" stroke="#CBD5E1"/></svg>`;
 
-    // 7. Insights & Actions
     const sh = T("shp"), sa = sh.p ? sh.a / sh.p : 0;
     const im = cur.indexOf(Math.max(...cur)), ch = cur.map((v,i) => v - B[i][3]);
     const ib = ch.map(Math.abs).indexOf(Math.max(...ch.map(Math.abs)));
@@ -329,10 +368,137 @@
     let t = `<thead><tr><th rowspan="2">Week</th>` + P.map(p => `<th colspan="2">${p.n}</th>`).join("") + `</tr><tr>` + P.map(() => `<th class="sub">Plan</th><th class="sub">Actual</th>`).join("") + `</tr></thead><tbody>`;
     S.w.forEach((w,j) => t += `<tr><td class="w-col">W${j+1}</td>` + P.map(p => [0,1].map(k => `<td><input type="number" min="0" data-w="${j}" data-p="${p.k}" data-k="${k}" value="${w[p.k][k]}"></td>`).join("")).join("") + `</tr>`);
     $("it").innerHTML = t + `</tbody>`;
-    $("lm").innerHTML = `<thead><tr><th>Balance</th><th>Max WIP (PCS)</th></tr></thead><tbody>` + nmL().map((n,i) => `<tr><td>${n}</td><td><input type="number" min="0" data-l="${i}" value="${S.lim[i]}"></td></tr>`).join("") + `<tr><td>Waktu Update</td><td><input type="text" id="ut" class="ws-update-input" value="${S.upd}"></td></tr></tbody>`;
+    $("lm").innerHTML = `<thead><tr><th>Balance</th><th>Max WIP (PCS)</th></tr></thead><tbody>` + nmL().map((n,i) => `<tr><td>${n}</td><td><input type="number" min="0" data-l="${i}" value="${S.lim[i]}"></td></tr>`).join("") + `<tr><td>Tanggal Update</td><td><input type="text" id="ut" class="ws-update-input" value="${extractDateOnly(S.upd)}"></td></tr></tbody>`;
   }
 
-  async function saveToDb(payload, btn, msgEl, okText) {
+  let noticeTimer = null;
+  function showDashNotice(text, isError = false) {
+    let el = document.getElementById("wsDashNotice");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "wsDashNotice";
+      el.className = "ws-msg";
+      el.style.marginBottom = "12px";
+      $("dash")?.prepend(el);
+    }
+    el.style.color = isError ? "#dc2626" : "#15803d";
+    el.textContent = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { el.textContent = ""; }, 4000);
+  }
+
+  function renderHistorySelect(items, selectedId = "") {
+    if (!histSelect) return;
+    const countByDate = new Map();
+    const totalByDate = new Map();
+    items.forEach((it) => {
+      const d = extractDateOnly(it.created_at || it.label);
+      totalByDate.set(d, (totalByDate.get(d) || 0) + 1);
+    });
+    const options = items.map((it) => {
+      const d = extractDateOnly(it.created_at || it.label) || "Tanpa Tanggal";
+      const seen = (countByDate.get(d) || 0) + 1;
+      countByDate.set(d, seen);
+      const total = totalByDate.get(d) || 1;
+      const text = total > 1 ? `${d} (#${total - seen + 1})` : d;
+      return `<option value="${it.id}">${text}</option>`;
+    });
+    histSelect.innerHTML = `<option value="">Data Aktif (Terbaru)</option>` + options.join("");
+    histSelect.value = selectedId ? String(selectedId) : "";
+  }
+
+  async function loadHistoryList(selectedId = "", isoFilter = "") {
+    if (!histSelect) return;
+    try {
+      const qs = isoFilter ? `?tanggal=${encodeURIComponent(isoFilter)}` : "";
+      const r = await fetch(`/api/weekly-shipment/history${qs}`, { cache: "no-store" });
+      if (!r.ok) return;
+      const data = await r.json();
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!isoFilter) allHistoryItems = items;
+
+      const filtered = isoFilter
+        ? items.filter((it) => toIsoDate(it.created_at || it.label) === isoFilter)
+        : items;
+
+      renderHistorySelect(filtered, selectedId);
+      clearHistDateBtn?.classList.toggle("hid", !isoFilter);
+      return filtered;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function openHistoryById(id) {
+    if (!id) {
+      activeHistoryId = null;
+      restoreBtn?.classList.add("hid");
+      const r = await fetch("/api/weekly-shipment", { cache: "no-store" });
+      if (r.ok) {
+        const data = await r.json();
+        if (data && Array.isArray(data.w) && data.w.length === 5) {
+          S = data;
+          render();
+          if (!$("inp").classList.contains("hid")) build();
+        }
+      }
+      return;
+    }
+    const r = await fetch(`/api/weekly-shipment/history/${id}`, { cache: "no-store" });
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data?.payload && Array.isArray(data.payload.w) && data.payload.w.length === 5) {
+      activeHistoryId = id;
+      S = data.payload;
+      render();
+      if (!$("inp").classList.contains("hid")) build();
+      restoreBtn?.classList.remove("hid");
+      const labelDate = extractDateOnly(data.created_at || data.label) || "Histori";
+      showDashNotice(`Menampilkan data tanggal: ${labelDate}`, false);
+    }
+  }
+
+  histDate?.addEventListener("change", async () => {
+    const iso = histDate.value || "";
+    activeHistoryId = null;
+    restoreBtn?.classList.add("hid");
+    if (!iso) {
+      renderHistorySelect(allHistoryItems, "");
+      clearHistDateBtn?.classList.add("hid");
+      await openHistoryById("");
+      return;
+    }
+    const filtered = await loadHistoryList("", iso);
+    if (filtered && filtered.length > 0) {
+      const firstId = String(filtered[0].id);
+      histSelect.value = firstId;
+      await openHistoryById(firstId);
+    } else {
+      showDashNotice(`Tidak ada histori untuk tanggal ${iso}.`, true);
+    }
+  });
+
+  clearHistDateBtn?.addEventListener("click", async () => {
+    if (histDate) histDate.value = "";
+    activeHistoryId = null;
+    restoreBtn?.classList.add("hid");
+    clearHistDateBtn.classList.add("hid");
+    renderHistorySelect(allHistoryItems, "");
+    await openHistoryById("");
+  });
+
+  histSelect?.addEventListener("change", async () => {
+    await openHistoryById(histSelect.value);
+  });
+
+  restoreBtn?.addEventListener("click", () => {
+    if (!activeHistoryId) return;
+    const payload = structuredClone(S);
+    payload.upd = todayDateStr();
+    saveToDb(payload, restoreBtn, $("ms"), "Histori berhasil dijadikan data aktif.", { goDashboard: true });
+  });
+
+  async function saveToDb(payload, btn, msgEl, okText, { goDashboard = false } = {}) {
     if (btn) btn.disabled = true;
     try {
       const res = await fetch("/api/weekly-shipment", {
@@ -341,20 +507,40 @@
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
-      S = payload;
-      build(); render();
-      msgEl.style.color = "#15803d";
-      msgEl.textContent = okText;
+      const out = await res.json().catch(() => null);
+      S = (out && out.data && Array.isArray(out.data.w)) ? out.data : payload;
+      activeHistoryId = null;
+      if (histDate) histDate.value = "";
+      clearHistDateBtn?.classList.add("hid");
+      restoreBtn?.classList.add("hid");
+      build();
+      render();
+      await loadHistoryList("", "");
+      if (msgEl) {
+        msgEl.style.color = "#15803d";
+        msgEl.textContent = okText;
+      }
+      if (goDashboard) {
+        tab(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        showDashNotice(okText, false);
+      }
     } catch (_) {
-      msgEl.style.color = "#dc2626";
-      msgEl.textContent = "Gagal terhubung ke server/database.";
+      if (msgEl) {
+        msgEl.style.color = "#dc2626";
+        msgEl.textContent = "Gagal terhubung ke server/database.";
+      }
+      if (goDashboard) {
+        showDashNotice("Gagal terhubung ke server/database.", true);
+      }
     } finally {
       if (btn) btn.disabled = false;
     }
   }
 
   $("sv").onclick = () => {
-    let ok = true; const n = structuredClone(S);
+    let ok = true;
+    const n = structuredClone(S);
     document.querySelectorAll("#inp input[type=number]").forEach((i) => {
       const v = i.value === "" ? NaN : +i.value;
       i.classList.toggle("x", !(v >= 0));
@@ -363,12 +549,18 @@
       else n.lim[i.dataset.l] = v;
     });
     const m = $("ms");
-    if (!ok) { m.style.color = "#dc2626"; m.textContent = "Ada nilai kosong/negatif – perbaiki sel merah."; return; }
-    n.upd = $("ut").value || new Date().toLocaleString("id-ID");
-    saveToDb(n, $("sv"), m, "Tersimpan ke database.");
+    if (!ok) {
+      m.style.color = "#dc2626";
+      m.textContent = "Ada nilai kosong/negatif – perbaiki sel merah.";
+      return;
+    }
+    const rawUpd = $("ut")?.value || "";
+    n.upd = extractDateOnly(rawUpd) || todayDateStr();
+    saveToDb(n, $("sv"), m, "Tersimpan ke database.", { goDashboard: true });
   };
 
-  $("rs").onclick = () => saveToDb(structuredClone(DEF), $("rs"), $("ms"), "Data direset ke 0.");
+  $("rs").onclick = () =>
+    saveToDb(structuredClone(DEF), $("rs"), $("ms"), "Data direset ke 0.", { goDashboard: false });
 
   function tab(d) {
     $("dash").classList.toggle("hid", !d);
@@ -392,6 +584,7 @@
       }
     })
     .catch(() => {});
+  loadHistoryList("", "");
 })();
 </script>
 {% endblock %}

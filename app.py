@@ -11,6 +11,9 @@ from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash
 from pathlib import Path
 from flask import make_response
+from datetime import datetime
+import json
+from zoneinfo import ZoneInfo
 
 try:
     import pymysql
@@ -773,7 +776,6 @@ def _build_weekly_fallback_rows() -> list[dict]:
             )
     return rows
 
-
 def load_weekly_performance_payload(
     month_label: str = "December 2026",
     department: str = "Dress 2",
@@ -887,11 +889,9 @@ def load_weekly_performance_payload(
         },
     }
 
-
 @app.route("/")
 def index():
     return redirect(url_for("dashboard"))
-
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -1211,9 +1211,9 @@ def kontak():
         return redirect(url_for("dashboard"))
     return render_template("kontak.html")
 
+##________________________WEEK SHIPMENT_____________________#
 
-import json
-from flask import jsonify, render_template, request
+WIB = ZoneInfo("Asia/Jakarta")
 
 DEFAULT_WEEKLY_SHIPMENT = {
     "w": [
@@ -1228,48 +1228,89 @@ DEFAULT_WEEKLY_SHIPMENT = {
 }
 
 
-def _is_valid_weekly_shipment_payload(payload) -> bool:
+def _ws_history_table() -> str:
+    return "public.weekly_shipment_history" if USE_POSTGRES else "weekly_shipment_history"
+
+
+def _format_ws_date(dt_val, date_only: bool = True) -> str:
+    if not dt_val:
+        return ""
+    fmt = "%d %b %Y" if date_only else "%d %b %Y %H:%M WIB"
+    if hasattr(dt_val, "astimezone"):
+        dt = dt_val.astimezone(WIB) if getattr(dt_val, "tzinfo", None) else dt_val
+        return dt.strftime(fmt)
+    return str(dt_val)[:11].strip()
+
+
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+
+
+def _normalize_payload(payload) -> dict | None:
     if not isinstance(payload, dict):
-        return False
+        return None
     weeks = payload.get("w")
     limits = payload.get("lim")
     if not isinstance(weeks, list) or len(weeks) != 5:
-        return False
+        return None
     if not isinstance(limits, list) or len(limits) != 3:
-        return False
+        return None
+
     keys = ("sew", "tra", "pol", "shp")
+    norm_weeks = []
     for week in weeks:
         if not isinstance(week, dict):
-            return False
+            return None
+        row = {}
         for k in keys:
             pair = week.get(k)
-            if (
-                not isinstance(pair, list)
-                or len(pair) != 2
-                or not all(
-                    isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
-                    for v in pair
-                )
-            ):
-                return False
-    if not all(
-        isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
-        for v in limits
-    ):
-        return False
-    return True
+            if not isinstance(pair, list) or len(pair) != 2:
+                return None
+            if not (_is_number(pair[0]) and _is_number(pair[1])):
+                return None
+            row[k] = [round(pair[0], 2), round(pair[1], 2)]
+        norm_weeks.append(row)
+
+    if not all(_is_number(v) for v in limits):
+        return None
+
+    upd_raw = str(payload.get("upd") or "").strip()
+    upd = upd_raw[:80] if upd_raw else datetime.now(WIB).strftime("%d %b %Y")
+
+    return {
+        "w": norm_weeks,
+        "lim": [round(v, 2) for v in limits],
+        "upd": upd,
+    }
 
 
-def _ensure_weekly_shipment_table(conn) -> None:
+def _ensure_weekly_shipment_tables(conn) -> None:
     with conn.cursor() as cur:
         if USE_POSTGRES:
             cur.execute(
                 """
-                CREATE TABLE IF NOT EXISTS weekly_shipment_state (
+                CREATE TABLE IF NOT EXISTS public.weekly_shipment_state (
                     id INTEGER PRIMARY KEY,
-                    payload_json JSONB NOT NULL,
+                    payload_json TEXT NOT NULL,
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS public.weekly_shipment_history (
+                    id BIGSERIAL PRIMARY KEY,
+                    state_id INTEGER NOT NULL DEFAULT 1,
+                    label TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_ws_history_state_created
+                ON public.weekly_shipment_history (state_id, created_at DESC)
                 """
             )
         else:
@@ -1282,13 +1323,25 @@ def _ensure_weekly_shipment_table(conn) -> None:
                 )
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS weekly_shipment_history (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    state_id INT NOT NULL DEFAULT 1,
+                    label VARCHAR(120) NOT NULL,
+                    payload_json LONGTEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_ws_history_state_created (state_id, created_at)
+                )
+                """
+            )
     conn.commit()
 
 
 def _load_weekly_shipment_state() -> dict | None:
     conn = get_db_conn()
     try:
-        _ensure_weekly_shipment_table(conn)
+        _ensure_weekly_shipment_tables(conn)
         with conn.cursor() as cur:
             cur.execute("SELECT payload_json FROM weekly_shipment_state WHERE id = 1")
             row = cur.fetchone()
@@ -1297,27 +1350,25 @@ def _load_weekly_shipment_state() -> dict | None:
             return None
         raw = row["payload_json"] if isinstance(row, dict) else row[0]
         data = json.loads(raw) if isinstance(raw, str) else raw
-        if _is_valid_weekly_shipment_payload(data):
-            return data
-        return None
+        return _normalize_payload(data)
     finally:
         conn.close()
 
 
-def _save_weekly_shipment_state(payload: dict) -> None:
+def _save_weekly_shipment_state(payload: dict, record_history: bool = True) -> None:
     conn = get_db_conn()
     try:
-        _ensure_weekly_shipment_table(conn)
+        _ensure_weekly_shipment_tables(conn)
         serialized = json.dumps(payload, ensure_ascii=False)
+        hist_tbl = _ws_history_table()
         with conn.cursor() as cur:
             if USE_POSTGRES:
                 cur.execute(
                     """
-                    INSERT INTO weekly_shipment_state (id, payload_json, updated_at)
-                    VALUES (1, %s::jsonb, NOW())
+                    INSERT INTO public.weekly_shipment_state (id, payload_json)
+                    VALUES (1, %s)
                     ON CONFLICT (id) DO UPDATE SET
-                        payload_json = EXCLUDED.payload_json,
-                        updated_at = NOW()
+                        payload_json = EXCLUDED.payload_json
                     """,
                     (serialized,),
                 )
@@ -1329,6 +1380,15 @@ def _save_weekly_shipment_state(payload: dict) -> None:
                     ON DUPLICATE KEY UPDATE payload_json = VALUES(payload_json)
                     """,
                     (serialized,),
+                )
+
+            if record_history:
+                cur.execute(
+                    f"""
+                    INSERT INTO {hist_tbl} (state_id, label, payload_json)
+                    VALUES (%s, %s, %s)
+                    """,
+                    (1, payload["upd"], serialized),
                 )
         conn.commit()
     except Exception:
@@ -1361,21 +1421,97 @@ def api_weekly_shipment():
             app.logger.warning("Weekly shipment GET fallback to default: %s", exc)
         return jsonify(DEFAULT_WEEKLY_SHIPMENT), 200
 
-    payload = request.get_json(silent=True)
-    if not _is_valid_weekly_shipment_payload(payload):
+    raw_payload = request.get_json(silent=True)
+    normalized = _normalize_payload(raw_payload)
+    if normalized is None:
         return (
             jsonify({"error": "Payload tidak valid. Pastikan w (5 minggu) dan lim (3 batas) >= 0."}),
             400,
         )
 
-    payload["upd"] = str(payload.get("upd") or "").strip() or datetime.now(WIB).strftime("%d %b %Y %H:%M")
     try:
-        _save_weekly_shipment_state(payload)
+        _save_weekly_shipment_state(normalized, record_history=True)
     except Exception as exc:
         app.logger.exception("Weekly shipment POST failed")
         return jsonify({"error": f"{_db_error_message()} ({exc})"}), 500
 
-    return jsonify({"status": "ok", "data": payload}), 200
+    return jsonify({"status": "ok", "data": normalized}), 200
+
+
+@app.get("/api/weekly-shipment/history")
+def api_weekly_shipment_history():
+    conn = get_db_conn()
+    try:
+        _ensure_weekly_shipment_tables(conn)
+        hist_tbl = _ws_history_table()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT id, label, created_at
+                FROM {hist_tbl}
+                WHERE state_id = %s
+                ORDER BY created_at DESC, id DESC
+                LIMIT 30
+                """,
+                (1,),
+            )
+            rows = cur.fetchall()
+        conn.commit()
+    finally:
+        conn.close()
+
+    items = []
+    for r in rows:
+        hist_id = r["id"] if isinstance(r, dict) else r[0]
+        label = r["label"] if isinstance(r, dict) else r[1]
+        created = r["created_at"] if isinstance(r, dict) else r[2]
+        items.append({
+            "id": hist_id,
+            "label": label,
+            "created_at": _format_ws_date(created, date_only=True),
+        })
+    return jsonify({"items": items}), 200
+
+
+@app.get("/api/weekly-shipment/history/<int:hist_id>")
+def api_weekly_shipment_history_detail(hist_id: int):
+    conn = get_db_conn()
+    try:
+        _ensure_weekly_shipment_tables(conn)
+        hist_tbl = _ws_history_table()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT id, label, payload_json, created_at
+                FROM {hist_tbl}
+                WHERE id = %s AND state_id = %s
+                """,
+                (hist_id, 1),
+            )
+            row = cur.fetchone()
+        conn.commit()
+    finally:
+        conn.close()
+
+    if not row:
+        return jsonify({"error": "Histori tidak ditemukan."}), 404
+
+    hist_id_val = row["id"] if isinstance(row, dict) else row[0]
+    label = row["label"] if isinstance(row, dict) else row[1]
+    raw_json = row["payload_json"] if isinstance(row, dict) else row[2]
+    created = row["created_at"] if isinstance(row, dict) else row[3]
+
+    parsed = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+    normalized = _normalize_payload(parsed)
+    if normalized is None:
+        return jsonify({"error": "Data histori korup."}), 500
+
+    return jsonify({
+        "id": hist_id_val,
+        "label": label,
+        "payload": normalized,
+        "created_at": _format_ws_date(created, date_only=True),
+    }), 200
     
 @app.route("/weekly-performance")
 def weekly_performance():
