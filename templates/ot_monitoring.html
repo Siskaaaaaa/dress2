@@ -3,7 +3,86 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/live_pulse.css') }}?v=20261221f">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/ot_monitoring.css') }}?v=20261223f">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ot_monitoring.css') }}?v=20261228">
+<style>
+  /* Upgrade layout OT Monitoring (bisa dipindah ke ot_monitoring.css nanti) */
+  .ot-pro-wrap { display: flex; flex-direction: column; gap: 16px; padding-bottom: 32px; }
+  .ot-pro-hero {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    background: linear-gradient(135deg, #263B53 0%, #334E68 100%);
+    color: #fff; border-radius: 14px; padding: 18px 22px;
+    box-shadow: 0 8px 24px rgba(38, 59, 83, 0.16);
+  }
+  .ot-pro-hero h1 { margin: 2px 0 4px; font-size: 1.35rem; font-weight: 700; color: #fff; }
+  .ot-pro-hero .ot-eyebrow { margin: 0; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: #AEC6D4; font-weight: 600; }
+  .ot-pro-hero .ot-sub { margin: 0; font-size: 0.82rem; color: rgba(255,255,255,0.8); }
+  .ot-pro-hero-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ot-hero-chip {
+    background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; padding: 6px 12px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+  }
+  .ot-btn-upload-toggle {
+    background: #fff; color: #263B53; border: none; border-radius: 8px; padding: 7px 14px;
+    font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .ot-btn-upload-toggle:hover { background: #F1F5F9; }
+
+  /* Toolbar Filter */
+  .ot-toolbar {
+    background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+  .ot-toolbar-form { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
+  .ot-tf-item { display: flex; align-items: center; gap: 8px; }
+  .ot-tf-item label { font-size: 0.78rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.04em; }
+  .ot-tf-item select {
+    padding: 7px 12px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.84rem;
+    color: #1E293B; background: #F8FAFC; min-width: 160px; font-weight: 600;
+  }
+  .ot-toolbar-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+  /* Upload Collapsible Panel */
+  .ot-upload-panel {
+    background: #F8FAFC; border: 1px dashed #94A3B8; border-radius: 12px; padding: 16px 18px;
+  }
+  .ot-upload-panel[hidden] { display: none; }
+
+  /* KPI Grid */
+  .ot-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .ot-kpi-card {
+    background: #fff; border: 1px solid #E2E8F0; border-top: 3px solid var(--kc, #263B53);
+    border-radius: 12px; padding: 16px 18px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .ot-kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 0.76rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.04em; }
+  .ot-kpi-val { font-size: 1.5rem; font-weight: 800; color: #0F172A; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .ot-kpi-val small { font-size: 0.82rem; font-weight: 600; color: #64748B; margin-left: 2px; }
+  .ot-kpi-foot { font-size: 0.76rem; color: #475569; padding-top: 6px; border-top: 1px solid #F1F5F9; }
+
+  /* Asymmetric Grids */
+  .ot-grid-main { display: grid; grid-template-columns: 1.65fr 1fr; gap: 14px; }
+  .ot-grid-mid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; }
+  .ot-card {
+    background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+  .ot-card-accent { border-left: 4px solid #263B53; }
+  .ot-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .ot-card-head h2 { margin: 0; font-size: 1rem; font-weight: 700; color: #0F172A; }
+  .ot-card-head p { margin: 2px 0 0; font-size: 0.78rem; color: #64748B; }
+  .ot-chip-soft { background: #EEF2F6; color: #263B53; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+
+  /* Responsive */
+  @media (max-width: 1100px) {
+    .ot-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ot-grid-main, .ot-grid-mid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .ot-kpi-grid { grid-template-columns: 1fr; }
+    .ot-toolbar-actions { margin-left: 0; width: 100%; }
+  }
+</style>
 {% endblock %}
 
 {% block content %}
@@ -17,155 +96,145 @@
 {% set selected_period = selected_period | default('Desember 2026') %}
 {% set selected_section = selected_section | default('ALL') %}
 
-<main class="d2-wrap d2-ref-wrap ot-d2-wrap">
-  <header class="d2-hero d2-ref-hero">
+<main class="d2-wrap d2-ref-wrap ot-pro-wrap">
+  <!-- COMPACT NAVY HERO -->
+  <header class="ot-pro-hero">
     <div class="d2-hero-left d2-ref-hero-left">
       <button type="button" class="d2-burger d2-ref-burger" data-d2-toggle aria-label="Buka menu" aria-expanded="false">☰</button>
       <div>
-        <p class="d2-eyebrow dash-eyebrow">Dress II Sewing · Overtime Monitoring</p>
+        <p class="ot-eyebrow">Dress II Sewing · Overtime Monitoring</p>
         <h1>Overtime Monitoring Dashboard</h1>
-        <p class="d2-sub dash-sub">
-          Based on OT Calculation (OT Calc) · {{ period_note | default('Periode Desember 2026') }}
-        </p>
+        <p class="ot-sub">Based on OT Calculation (OT Calc) · {{ period_note | default('Periode Desember 2026') }}</p>
       </div>
     </div>
-    <div class="d2-ref-hero-right">
-      <span class="d2-meta-chip">Update: {{ last_update | default('-') }}</span>
-      {% if selected_section and selected_section != 'ALL' %}
-        <a class="ot-d2-reset" href="{{ url_for('ot_monitoring', period=selected_period) }}">Reset Filter</a>
-      {% endif %}
+    <div class="ot-pro-hero-right">
+      <span class="ot-hero-chip">Update: {{ last_update | default('-') }}</span>
+      <button type="button" class="ot-btn-upload-toggle" id="btnToggleUpload" aria-expanded="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Upload Excel
+      </button>
     </div>
   </header>
 
-  <!-- FILTER -->
-  <section class="d2-card d2-ref-card" id="otFilterSection">
-    <form class="ot-d2-filters" method="get" action="{{ url_for('ot_monitoring') }}">
-      <div class="ot-d2-filter-item">
+  <!-- FLASH ALERTS (Muncul otomatis jika ada hasil upload) -->
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="ot-alerts">
+        {% for category, msg in messages %}
+          <div class="ot-alert ot-alert-{{ category }}">{{ msg }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <!-- COLLAPSIBLE UPLOAD PANEL -->
+  <section class="ot-upload-panel" id="cardUploadOt" hidden>
+    <div class="ot-card-head" style="margin-bottom:10px;">
+      <div>
+        <h2>Upload Excel OT Calc (.xlsx)</h2>
+        <p>Perbarui data lembur dari file Excel (sheet Sections &amp; Weekly)</p>
+      </div>
+      <span class="ot-chip-soft">.xlsx</span>
+    </div>
+    <form class="ot-upload-form" method="post" action="{{ url_for('ot_upload_excel') }}" enctype="multipart/form-data">
+      <div class="ot-upload-field">
+        <label for="otPeriodUpload">Periode</label>
+        <select id="otPeriodUpload" name="period" class="ot-upload-select">
+          {% for p in periods %}
+            {% set p_name = p.name if p is mapping else p %}
+            <option value="{{ p_name }}" {% if selected_period == p_name %}selected{% endif %}>{{ p_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ot-upload-field ot-upload-file-wrap">
+        <label for="otExcelFile">File Excel (.xlsx)</label>
+        <input id="otExcelFile" name="file" type="file" accept=".xlsx" required>
+      </div>
+      <div class="ot-upload-actions">
+        <button type="submit" class="ot-d2-btn">Upload &amp; Proses</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- UNIFIED FILTER TOOLBAR -->
+  <section class="ot-toolbar" id="otFilterSection">
+    <form class="ot-toolbar-form" method="get" action="{{ url_for('ot_monitoring') }}">
+      <div class="ot-tf-item">
         <label for="otPeriod">Period</label>
         <select id="otPeriod" name="period" onchange="this.form.submit()">
           {% for p in periods %}
             {% set p_name = p.name if p is mapping else p %}
-            <option value="{{ p_name }}" {% if selected_period == p_name %}selected{% endif %}>
-              {{ p_name }}
-            </option>
+            <option value="{{ p_name }}" {% if selected_period == p_name %}selected{% endif %}>{{ p_name }}</option>
           {% endfor %}
         </select>
       </div>
-
-      <div class="ot-d2-filter-item">
+      <div class="ot-tf-item">
         <label for="otSection">Section</label>
         <select id="otSection" name="section" onchange="this.form.submit()">
           <option value="ALL" {% if selected_section == 'ALL' %}selected{% endif %}>All Section</option>
           {% for opt in options %}
             {% set opt_name = opt.name if opt is mapping else opt %}
-            <option value="{{ opt_name }}" {% if selected_section == opt_name %}selected{% endif %}>
-              {{ opt_name }}
-            </option>
+            <option value="{{ opt_name }}" {% if selected_section == opt_name %}selected{% endif %}>{{ opt_name }}</option>
           {% endfor %}
         </select>
       </div>
-
-      <div class="ot-d2-filter-actions">
+      <div class="ot-toolbar-actions">
         <button type="submit" class="ot-d2-btn">Terapkan</button>
+        {% if selected_section and selected_section != 'ALL' %}
+          <a class="ot-d2-reset" href="{{ url_for('ot_monitoring', period=selected_period) }}">Reset Filter</a>
+        {% endif %}
       </div>
     </form>
   </section>
 
-  <!-- UPLOAD EXCEL OT CALC -->
-  <section class="d2-card d2-ref-card d2-section-gap ot-upload-card" id="cardUploadOt">
-    <div class="d2-card-head d2-ref-card-head">
-      <div>
-        <h2>Upload Excel OT Calc</h2>
-        <p class="d2-sub">Perbarui data lembur dari file .xlsx (sheet Sections &amp; Weekly)</p>
-      </div>
-      <span class="d2-meta-chip">.xlsx</span>
-    </div>
-
-    <div class="ot-upload-body">
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          <div class="ot-alerts">
-            {% for category, msg in messages %}
-              <div class="ot-alert ot-alert-{{ category }}">{{ msg }}</div>
-            {% endfor %}
-          </div>
-        {% endif %}
-      {% endwith %}
-
-      <form
-        class="ot-upload-form"
-        method="post"
-        action="{{ url_for('ot_upload_excel') }}"
-        enctype="multipart/form-data"
-      >
-        <div class="ot-upload-field">
-          <label for="otPeriodUpload">Periode</label>
-          <select id="otPeriodUpload" name="period" class="ot-upload-select">
-            {% for p in periods %}
-              {% set p_name = p.name if p is mapping else p %}
-              <option value="{{ p_name }}" {% if selected_period == p_name %}selected{% endif %}>
-                {{ p_name }}
-              </option>
-            {% endfor %}
-          </select>
-        </div>
-
-        <div class="ot-upload-field ot-upload-file-wrap">
-          <label for="otExcelFile">File Excel (.xlsx)</label>
-          <input id="otExcelFile" name="file" type="file" accept=".xlsx" required>
-        </div>
-
-        <div class="ot-upload-actions">
-          <button type="submit" class="ot-d2-btn">Upload &amp; Proses</button>
-        </div>
-      </form>
-    </div>
-  </section>
-
-  <!-- KPI -->
-  <section class="d2-card d2-ref-card d2-section-gap" id="otKpiSection">
-    <div class="d2-card-head d2-ref-card-head">
-      <div>
-        <h2>Overtime Summary</h2>
-        <p class="d2-sub">Ringkasan rencana, realisasi, varians, dan biaya lembur</p>
-      </div>
-      <span class="d2-meta-chip {{ status_class | default('') }}">{{ status_label | default('Summary') }}</span>
-    </div>
-
-    <div class="d2-mini-kpis ot-d2-kpi-grid">
-      <div class="d2-mini-kpi">
+  <!-- KPI ROW -->
+  <section class="ot-kpi-grid" id="otKpiSection">
+    <div class="ot-kpi-card" style="--kc:#263B53">
+      <div class="ot-kpi-top">
         <span>Total OT Plan</span>
-        <strong>{{ kpi.get('plan', '0') }} Hrs</strong>
-        <small class="ot-d2-kpi-note">Budget sebulan {{ kpi.get('budget_month', '0') }}</small>
+        <span class="ot-chip-soft">Plan</span>
       </div>
-      <div class="d2-mini-kpi">
+      <div class="ot-kpi-val">{{ kpi.get('plan', '0') }}<small>Hrs</small></div>
+      <div class="ot-kpi-foot">Budget sebulan {{ kpi.get('budget_month', '0') }}</div>
+    </div>
+
+    <div class="ot-kpi-card" style="--kc:#496B8A">
+      <div class="ot-kpi-top">
         <span>Total OT Actual</span>
-        <strong>{{ kpi.get('actual', '0') }} Hrs</strong>
-        <small class="ot-d2-kpi-note">Reguler {{ kpi.get('regular', '0') }}, All In {{ kpi.get('all_in', '0') }}</small>
+        <span class="ot-chip-soft">Actual</span>
       </div>
-      <div class="d2-mini-kpi">
+      <div class="ot-kpi-val">{{ kpi.get('actual', '0') }}<small>Hrs</small></div>
+      <div class="ot-kpi-foot">Reguler {{ kpi.get('regular', '0') }}, All In {{ kpi.get('all_in', '0') }}</div>
+    </div>
+
+    <div class="ot-kpi-card" style="--kc:#2A9D8F">
+      <div class="ot-kpi-top">
         <span>Variance</span>
-        <strong>{{ kpi.get('variance', '0') }} Hrs</strong>
-        <small class="ot-d2-kpi-note">{{ kpi.get('variance_pct', '0%') }}</small>
+        <span class="ot-chip-soft">{{ kpi.get('variance_pct', '0%') }}</span>
       </div>
-      <div class="d2-mini-kpi">
+      <div class="ot-kpi-val">{{ kpi.get('variance', '0') }}<small>Hrs</small></div>
+      <div class="ot-kpi-foot">Status: {{ status_label | default('Summary') }}</div>
+    </div>
+
+    <div class="ot-kpi-card" style="--kc:#64748B">
+      <div class="ot-kpi-top">
         <span>OT Cost (Actual)</span>
-        <strong>{{ kpi.get('cost_actual', 'Rp 0') }}</strong>
-        <small class="ot-d2-kpi-note">Budget s/d tgl {{ kpi.get('cost_budget', 'Rp 0') }}</small>
+        <span class="ot-chip-soft">Cost</span>
       </div>
+      <div class="ot-kpi-val">{{ kpi.get('cost_actual', 'Rp 0') }}</div>
+      <div class="ot-kpi-foot">Budget s/d tgl {{ kpi.get('cost_budget', 'Rp 0') }}</div>
     </div>
   </section>
 
-  <!-- WEEKLY TREND & ACHIEVEMENT -->
-  <section class="d2-grid-2 d2-section-gap" id="otTrendSection">
-    <article class="d2-card d2-ref-card">
-      <div class="d2-card-head d2-ref-card-head">
+  <!-- TREND & GAUGE -->
+  <section class="ot-grid-main" id="otTrendSection">
+    <article class="ot-card">
+      <div class="ot-card-head">
         <div>
           <h2>OT Trend (Weekly)</h2>
-          <p class="d2-sub">Navy: Budget · Steel: Actual · Variance di bawah label minggu</p>
+          <p>Navy: Budget · Steel: Actual · Variance di bawah label minggu</p>
         </div>
       </div>
-
       <div class="ot-weekly-bars">
         {% for w in weekly %}
           {% set b_pct = (w.budget_pct | default(0)) | int %}
@@ -190,17 +259,14 @@
       </div>
     </article>
 
-    <article class="d2-card d2-ref-card">
-      <div class="d2-card-head d2-ref-card-head">
+    <article class="ot-card">
+      <div class="ot-card-head">
         <div>
           <h2>OT Achievement vs Plan</h2>
-          <p class="d2-sub">Pencapaian aktual terhadap target ≤ 110%</p>
+          <p>Pencapaian aktual terhadap target ≤ 110%</p>
         </div>
-        <span class="d2-badge st {{ 'ok' if status_class == 'ok' else 'warn' }}">
-          {{ status_label | default('-') }}
-        </span>
+        <span class="d2-badge st {{ 'ok' if status_class == 'ok' else 'warn' }}">{{ status_label | default('-') }}</span>
       </div>
-
       <div class="ot-gauge-layout">
         {% set deg = (achievement_deg | default(0)) | int %}
         {% set deg_bucket = ((deg + 9) // 18) * 18 %}
@@ -213,92 +279,88 @@
         <div class="ot-d2-target-box">
           <span class="d2-sub">Target</span>
           <div class="ot-target-val">≤ 110%</div>
-          <span class="d2-meta-chip">{{ status_label | default('-') }}</span>
+          <span class="ot-chip-soft">{{ status_label | default('-') }}</span>
         </div>
       </div>
     </article>
   </section>
 
-  <!-- OT BY SECTION -->
-  <section class="d2-card d2-ref-card d2-section-gap" id="otSectionChart">
-    <div class="d2-card-head d2-ref-card-head">
-      <div>
-        <h2>OT by Section (Actual)</h2>
-        <p class="d2-sub">Proporsi jam lembur aktual per bagian</p>
+  <!-- TABLE & DONUT SIDE BY SIDE -->
+  <section class="ot-grid-mid">
+    <article class="ot-card" id="otDetailSection">
+      <div class="ot-card-head">
+        <div>
+          <h2>OT Detail by Section</h2>
+          <p>Rincian Plan vs Actual per section</p>
+        </div>
+        <span class="ot-chip-soft">{{ sections | length }} Sections</span>
       </div>
-      <span class="d2-meta-chip">{{ kpi.get('actual', '0') }} Hrs</span>
-    </div>
-
-    <div class="ot-section-layout">
-      <div class="ot-donut">
-        <div class="ot-donut-hole">{{ kpi.get('actual', '0') }}</div>
-      </div>
-      <div class="ot-legend">
-        {% for item in legend %}
-          <div class="ot-legend-row">
-            <span class="ot-dot ot-dot-{{ loop.index0 % 10 }}"></span>
-            <span>{{ item.name }}</span>
-            <strong>{{ item.pct }}</strong>
-          </div>
-        {% else %}
-          <p class="d2-sub">Belum ada data proporsi section.</p>
-        {% endfor %}
-      </div>
-    </div>
-  </section>
-
-  <!-- DETAIL TABLE -->
-  <section class="d2-card d2-ref-card d2-section-gap" id="otDetailSection">
-    <div class="d2-card-head d2-ref-card-head">
-      <div>
-        <h2>OT Detail by Section</h2>
-        <p class="d2-sub">Rincian Plan vs Actual per section</p>
-      </div>
-      <span class="d2-meta-chip">{{ sections | length }} Sections</span>
-    </div>
-
-    <div class="d2-table-wrap d2-ref-table-wrap">
-      <table class="d2-table d2-ref-table">
-        <thead>
-          <tr>
-            <th>Section</th>
-            <th class="num">OT Plan (Hrs)</th>
-            <th class="num">OT Actual (Hrs)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in sections %}
+      <div class="d2-table-wrap d2-ref-table-wrap">
+        <table class="d2-table d2-ref-table">
+          <thead>
             <tr>
-              <td><strong>{{ row.name }}</strong></td>
-              <td class="num">{{ row.plan }}</td>
-              <td class="num">{{ row.actual }}</td>
+              <th>Section</th>
+              <th class="num">OT Plan (Hrs)</th>
+              <th class="num">OT Actual (Hrs)</th>
             </tr>
+          </thead>
+          <tbody>
+            {% for row in sections %}
+              <tr>
+                <td><strong>{{ row.name }}</strong></td>
+                <td class="num">{{ row.plan }}</td>
+                <td class="num">{{ row.actual }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="3">Tidak ada data section.</td></tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td><strong>DRESS 2 · TOTAL</strong></td>
+              <td class="num"><strong>{{ total_plan | default('0') }}</strong></td>
+              <td class="num"><strong>{{ total_actual | default('0') }}</strong></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </article>
+
+    <article class="ot-card" id="otSectionChart">
+      <div class="ot-card-head">
+        <div>
+          <h2>OT by Section (Actual)</h2>
+          <p>Proporsi jam lembur aktual per bagian</p>
+        </div>
+        <span class="ot-chip-soft">{{ kpi.get('actual', '0') }} Hrs</span>
+      </div>
+      <div class="ot-section-layout">
+        <div class="ot-donut">
+          <div class="ot-donut-hole">{{ kpi.get('actual', '0') }}</div>
+        </div>
+        <div class="ot-legend">
+          {% for item in legend %}
+            <div class="ot-legend-row">
+              <span class="ot-dot ot-dot-{{ loop.index0 % 10 }}"></span>
+              <span>{{ item.name }}</span>
+              <strong>{{ item.pct }}</strong>
+            </div>
           {% else %}
-            <tr>
-              <td colspan="3">Tidak ada data section.</td>
-            </tr>
+            <p class="d2-sub">Belum ada data proporsi section.</p>
           {% endfor %}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td><strong>DRESS 2 · TOTAL</strong></td>
-            <td class="num"><strong>{{ total_plan | default('0') }}</strong></td>
-            <td class="num"><strong>{{ total_actual | default('0') }}</strong></td>
-          </tr>
-        </tfoot>
-      </table>
-    </div>
+        </div>
+      </div>
+    </article>
   </section>
 
   <!-- KEY INSIGHTS -->
-  <section class="d2-card d2-ref-card d2-section-gap" id="otInsightsSection">
-    <div class="d2-card-head d2-ref-card-head">
+  <section class="ot-card ot-card-accent" id="otInsightsSection">
+    <div class="ot-card-head">
       <div>
         <h2>Key Insights</h2>
-        <p class="d2-sub">Catatan evaluasi lembur periode berjalan</p>
+        <p>Catatan evaluasi lembur periode berjalan</p>
       </div>
     </div>
-
     <ul class="ot-insights">
       {% for insight in insights %}
         <li>{{ insight }}</li>
@@ -308,4 +370,17 @@
     </ul>
   </section>
 </main>
+
+<script>
+(() => {
+  const btn = document.getElementById("btnToggleUpload");
+  const panel = document.getElementById("cardUploadOt");
+  if (!btn || !panel) return;
+  btn.addEventListener("click", () => {
+    const isHidden = panel.hasAttribute("hidden");
+    panel.toggleAttribute("hidden", !isHidden);
+    btn.setAttribute("aria-expanded", String(isHidden));
+  });
+})();
+</script>
 {% endblock %}
