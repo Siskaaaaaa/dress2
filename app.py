@@ -2,18 +2,27 @@ from datetime import datetime, timedelta
 from functools import wraps
 import json
 import os
+from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
-from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
+
+from flask import (
+    Flask,
+    flash,
+    jsonify,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 import openpyxl
+from openpyxl import load_workbook
 import psycopg
 from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash
-from pathlib import Path
-from flask import make_response
-from datetime import datetime
-import json
-from zoneinfo import ZoneInfo
+from werkzeug.utils import secure_filename
 
 try:
     import pymysql
@@ -279,19 +288,18 @@ def _load_pulse_from_db(tanggal: str | None = None) -> dict | None:
             }
             schedules[_norm_key(line_code, shift)] = item
 
-        hourly = []
-        for h in hourly_rows:
-            hourly.append(
-                {
-                    "tanggal": str(h.get("tanggal") or "")[:10],
-                    "line_code": str(h.get("line_code") or "").strip().upper(),
-                    "shift": str(h.get("shift") or "").strip().upper(),
-                    "jam_ke": int(_num(h.get("jam_ke"), 1)),
-                    "work_plan": _num(h.get("work_plan"), 0),
-                    "actual_pcs": _num(h.get("actual_pcs"), 0),
-                    "updated_at": str(h.get("updated_at") or ""),
-                }
-            )
+        hourly = [
+            {
+                "tanggal": str(h.get("tanggal") or "")[:10],
+                "line_code": str(h.get("line_code") or "").strip().upper(),
+                "shift": str(h.get("shift") or "").strip().upper(),
+                "jam_ke": int(_num(h.get("jam_ke"), 1)),
+                "work_plan": _num(h.get("work_plan"), 0),
+                "actual_pcs": _num(h.get("actual_pcs"), 0),
+                "updated_at": str(h.get("updated_at") or ""),
+            }
+            for h in hourly_rows
+        ]
 
         updated_at = ""
         if hourly:
@@ -776,6 +784,7 @@ def _build_weekly_fallback_rows() -> list[dict]:
             )
     return rows
 
+
 def load_weekly_performance_payload(
     month_label: str = "December 2026",
     department: str = "Dress 2",
@@ -852,131 +861,41 @@ def load_weekly_performance_payload(
 
     actual_weeks = [r for r in rows if r["weekly_actual"] is not None]
     plan_to_date = sum(r["weekly_plan"] for r in actual_weeks)
-    actual_to_date = sum(r["weekly_actual"] for r in actual_weeks)
-    variance = actual_to_date - plan_to_date
-    achievement_pct = round((actual_to_date / plan_to_date) * 100, 1) if plan_to_date > 0 else 0.0
-
-    trend_notes = []
-    attention_notes = []
-    for r in actual_weeks:
-        diff = int(round(r["weekly_actual"] - r["weekly_plan"]))
-        if diff >= 0:
-            trend_notes.append(f"on plan {r['week_label']}")
-        else:
-            attention_notes.append(f"{r['week_label']} ({diff:,})")
+    actual_to_date = sum(r["weekly_actual"] or 0.0 for r in actual_weeks)
+    variance_to_date = actual_to_date - plan_to_date
 
     return {
-        "filters": {
-            "month": month_clean,
-            "department": dept_clean,
-            "line": line_clean,
-            "view": view_mode or "weekly",
-        },
+        "month_label": month_clean,
+        "department": dept_clean,
+        "line_code": line_clean,
+        "view_mode": view_mode,
         "rows": rows,
-        "chart": {
-            "labels": [r["week_label"] for r in rows],
-            "cumm_plan": [r["cumm_plan"] for r in rows],
-            "cumm_actual": [r["cumm_actual"] for r in rows],
-            "avg_plan": [r["avg_plan"] for r in rows],
-            "avg_actual": [r["avg_actual"] for r in rows],
-        },
-        "kpi": {
-            "achievement_pct": achievement_pct,
-            "variance": int(round(variance)),
-            "trend_text": ", ".join(trend_notes) if trend_notes else "menunggu data actual",
-            "attention_text": ", ".join(attention_notes) if attention_notes else "tidak ada deviasi negatif",
-            "source_badge": source_label,
-        },
+        "plan_to_date": plan_to_date,
+        "actual_to_date": actual_to_date,
+        "variance_to_date": variance_to_date,
+        "source_label": source_label,
     }
+
 
 @app.route("/")
 def index():
     return redirect(url_for("dashboard"))
 
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    email = ""
-    next_param = request.args.get("next") or request.form.get("next")
-    if request.method == "GET" and _is_safe_url(next_param):
-        session["next_url"] = next_param
-    next_url = request.args.get("next") or session.get("next_url") or url_for("dashboard")
-
-    if request.method == "POST":
-        email = (request.form.get("email") or "").strip().lower()
-        password = request.form.get("password") or ""
-        remember = request.form.get("remember") == "1"
-        next_url = request.form.get("next") or next_url
-
-        if not email or not password:
-            flash("Email/ID dan kata sandi wajib diisi.", "error")
-            return render_template("login.html", email=email, next_url=next_param or "")
-
-        user, db_err = _get_user_by_email(email)
-        if db_err and not user:
-            flash(_db_error_message(), "error")
-            return render_template("login.html", email=email, next_url=next_param or ""), 500
-
-        if not user or not check_password_hash(user["password_hash"], password):
-            flash("Email/ID atau kata sandi salah.", "error")
-            return render_template("login.html", email=email, next_url=next_param or "")
-
-        session.permanent = remember
-        session["user_email"] = user["email"]
-        session["user_role"] = user.get("role", "supervisor")
-        session.pop("next_url", None)
-        flash("Login berhasil.", "success")
-        target = next_url if _is_safe_url(next_url) else url_for("dashboard")
-        return redirect(target)
-
-    return render_template("login.html", email=email, next_url=next_url)
-
-
-@app.route("/logout")
-def logout():
-    session.clear()
-    flash("Anda telah logout.", "success")
-    return redirect(url_for("dashboard"))
-
-
-@app.route("/input-login")
-def input_login():
-    session.pop("user_email", None)
-    session.pop("user_role", None)
-    session["next_url"] = url_for("input_harian")
-    flash("Silakan login terlebih dahulu untuk memasukkan data.", "error")
-    return redirect(url_for("login", next=url_for("input_harian")))
-
-
-@app.route("/admin-login")
-def admin_login():
-    session.pop("user_email", None)
-    session.pop("user_role", None)
-    session["next_url"] = url_for("live_pulse")
-    flash("Silakan login terlebih dahulu untuk mengakses Admin Live Pulse.", "error")
-    return redirect(url_for("login", next=url_for("live_pulse")))
-
 
 @app.route("/dashboard")
 def dashboard():
     tanggal = _normalize_date(request.args.get("tanggal"))
-    excel_data = load_excel_dashboard()
     payload = build_live_pulse_payload(tanggal)
     return render_template(
         "dashboard.html",
         tanggal=tanggal,
         tanggal_label=_format_date_label(tanggal),
-        kpi=payload["kpi"],
-        weekly=excel_data["weekly"],
-        trend=excel_data["trend"],
-        chiefs=payload["chiefs"],
-        lines=payload["lines"],
-        hourly_variance=payload["hourly_variance"],
-        updated_at_label=payload["updated_at_label"],
-        excel_updated_at=_get_excel_updated_at(),
+        payload=payload,
+        data=payload,
     )
 
 
-@app.route("/live-pulse", endpoint="live_pulse")
+@app.route("/live-pulse")
 def live_pulse():
     tanggal = _normalize_date(request.args.get("tanggal"))
     payload = build_live_pulse_payload(tanggal)
@@ -988,9 +907,33 @@ def live_pulse():
     )
 
 
-@app.route("/beranda")
-def beranda():
-    return render_template("index.html", nama=session.get("user_email", "Pengunjung"))
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        user, err = _get_user_by_email(email)
+        if err:
+            flash(_db_error_message(), "error")
+            return render_template("login.html")
+        if not user or not check_password_hash(user["password_hash"], password):
+            flash("Email atau password salah.", "error")
+            return render_template("login.html")
+
+        session.permanent = True
+        session["user_email"] = user["email"]
+        session["user_role"] = user.get("role", "user")
+        next_url = request.args.get("next") or session.pop("next_url", None)
+        if _is_safe_url(next_url):
+            return redirect(next_url)
+        return redirect(url_for("dashboard"))
+    return render_template("login.html")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
 
 
 @app.route("/input", methods=["GET", "POST"])
@@ -1055,24 +998,9 @@ def input_page():
 
 
 def sync_imported_rows_to_performance(imported_items, mode="merge"):
-    """
-    Sinkronkan baris hasil upload/input harian ke sumber data Dashboard & Weekly.
-    Hubungkan bagian DB/Supabase atau master Excel sesuai helper yang ada di app.py.
-    """
+    """Sinkronkan baris hasil upload/input harian ke sumber data Dashboard & Weekly."""
     if not imported_items:
         return
-
-    # 1. Jika ada fungsi tulis/merge master Excel atau upsert Supabase, panggil di sini.
-    #    Contoh:
-    #    if mode == "replace_master" and "replace_master_excel_rows" in globals():
-    #        replace_master_excel_rows(imported_items)
-    #    elif "merge_rows_to_master_excel" in globals():
-    #        merge_rows_to_master_excel(imported_items, mode=mode)
-    #
-    #    if "upsert_weekly_performance_rows" in globals():
-    #        upsert_weekly_performance_rows(imported_items)
-
-    # 2. Bersihkan cache jika loader memakai @lru_cache atau cache dict
     for fn_name in ("load_excel_dashboard", "load_weekly_performance_payload"):
         fn = globals().get(fn_name)
         if fn and hasattr(fn, "cache_clear"):
@@ -1200,6 +1128,7 @@ def input_harian():
         lines=data.get("lines", []),
     )
 
+
 @app.route("/kontak", methods=["GET", "POST"])
 def kontak():
     if request.method == "POST":
@@ -1211,9 +1140,8 @@ def kontak():
         return redirect(url_for("dashboard"))
     return render_template("kontak.html")
 
-##________________________WEEK SHIPMENT_____________________#
 
-WIB = ZoneInfo("Asia/Jakarta")
+# ======================== WEEK SHIPMENT ========================
 
 DEFAULT_WEEKLY_SHIPMENT = {
     "w": [
@@ -1512,7 +1440,8 @@ def api_weekly_shipment_history_detail(hist_id: int):
         "payload": normalized,
         "created_at": _format_ws_date(created, date_only=True),
     }), 200
-    
+
+
 @app.route("/weekly-performance")
 def weekly_performance():
     month_label = (request.args.get("month") or "December 2026").strip()
@@ -1521,6 +1450,7 @@ def weekly_performance():
     view_mode = (request.args.get("view") or "weekly").strip().lower()
     perf = load_weekly_performance_payload(month_label, department, line_code, view_mode)
     return render_template("weekly_performance.html", perf=perf)
+
 
 @app.route("/api/weekly-performance")
 def api_weekly_performance():
@@ -1536,12 +1466,20 @@ def api_weekly_performance():
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return resp
 
+
 @app.route("/api/live-pulse")
 def api_live_pulse():
     tanggal = _normalize_date(request.args.get("tanggal"))
     return jsonify(build_live_pulse_payload(tanggal))
 
-OT_UPLOAD_DIR = Path(__file__).resolve().parent / "uploads" / "ot"
+
+# ======================== OT MONITORING ========================
+
+OT_UPLOAD_DIR = (
+    Path("/tmp/ot")
+    if IS_VERCEL
+    else Path(__file__).resolve().parent / "uploads" / "ot"
+)
 OT_ACTIVE_FILE = OT_UPLOAD_DIR / "ot_calc_active.xlsx"
 
 OT_DEFAULT_SECTIONS = [
@@ -1573,40 +1511,42 @@ def _fmt_id_num(value: float, signed: bool = False, decimals: int = 0) -> str:
 
 def _parse_ot_excel(xlsx_path: Path):
     wb = load_workbook(xlsx_path, data_only=True)
+    try:
+        sections = []
+        if "Sections" in wb.sheetnames:
+            ws = wb["Sections"]
+            for row in ws.iter_rows(min_row=2, values_only=True):
+                if not row or not row[0]:
+                    continue
+                name = str(row[0]).strip()
+                plan = float(row[1] or 0) if len(row) > 1 else 0.0
+                actual = float(row[2] or 0) if len(row) > 2 else 0.0
+                sections.append({"name": name, "plan": plan, "actual": actual})
 
-    sections = []
-    if "Sections" in wb.sheetnames:
-        ws = wb["Sections"]
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            if not row or not row[0]:
-                continue
-            name = str(row[0]).strip()
-            plan = float(row[1] or 0) if len(row) > 1 else 0.0
-            actual = float(row[2] or 0) if len(row) > 2 else 0.0
-            sections.append({"name": name, "plan": plan, "actual": actual})
+        weekly_raw = []
+        if "Weekly" in wb.sheetnames:
+            ws_w = wb["Weekly"]
+            for row in ws_w.iter_rows(min_row=2, values_only=True):
+                if not row or not row[0]:
+                    continue
+                label = str(row[0]).strip()
+                budget = float(row[1] or 0) if len(row) > 1 else 0.0
+                actual = float(row[2] or 0) if len(row) > 2 else 0.0
+                var_val = row[3] if len(row) > 3 else None
+                weekly_raw.append((label, budget, actual, var_val))
 
-    weekly_raw = []
-    if "Weekly" in wb.sheetnames:
-        ws_w = wb["Weekly"]
-        for row in ws_w.iter_rows(min_row=2, values_only=True):
-            if not row or not row[0]:
-                continue
-            label = str(row[0]).strip()
-            budget = float(row[1] or 0) if len(row) > 1 else 0.0
-            actual = float(row[2] or 0) if len(row) > 2 else 0.0
-            var_val = row[3] if len(row) > 3 else None
-            weekly_raw.append((label, budget, actual, var_val))
+        meta = {}
+        if "Summary" in wb.sheetnames:
+            ws_s = wb["Summary"]
+            for row in ws_s.iter_rows(min_row=2, values_only=True):
+                if not row or not row[0]:
+                    continue
+                key = str(row[0]).strip().lower()
+                meta[key] = row[1] if len(row) > 1 else ""
 
-    meta = {}
-    if "Summary" in wb.sheetnames:
-        ws_s = wb["Summary"]
-        for row in ws_s.iter_rows(min_row=2, values_only=True):
-            if not row or not row[0]:
-                continue
-            key = str(row[0]).strip().lower()
-            meta[key] = row[1] if len(row) > 1 else ""
-
-    return sections, weekly_raw, meta
+        return sections, weekly_raw, meta
+    finally:
+        wb.close()
 
 
 def _build_weekly_payload(weekly_raw):
@@ -1785,6 +1725,19 @@ def ot_monitoring():
         status_label="Below Plan" if ach_pct <= 100 else ("On Target" if ach_pct <= 110 else "Over Target"),
         insights=insights,
     )
+
+
+@app.route("/health")
+def health():
+    return jsonify({"ok": True, "vercel": IS_VERCEL, "postgres": USE_POSTGRES})
+
+
+@app.errorhandler(404)
+def not_found(err):
+    if request.path.startswith("/api/"):
+        return make_response(jsonify({"error": "Not Found", "path": request.path}), 404)
+    return make_response(f"Not Found: {request.path}", 404)
+
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
