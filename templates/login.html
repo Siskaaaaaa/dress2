@@ -1,10 +1,11 @@
+
 {% extends "base.html" %}
 
 {% block title %}Masuk - Dress II Sewing Performance{% endblock %}
 {% block body_class %}auth-page{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}?v=20261219">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}?v=20261229">
 {% endblock %}
 
 {% block content %}
@@ -26,8 +27,11 @@
 
       <div class="visual-content">
         <span class="visual-label">LIVE PULSE &amp; MONITORING</span>
+
         <h2>Pantau output,<br>variance, dan<br>target per line.</h2>
+
         <div class="visual-line"></div>
+
         <p>
           Portal akses tim produksi untuk input harian, sinkronisasi workbook Excel,
           dan pemantauan performa sewing secara terpusat.
@@ -39,11 +43,13 @@
             <span class="kpi-val">118.093</span>
             <small>Budget / Bulan</small>
           </div>
+
           <div class="kpi-mini">
             <span class="kpi-icon" aria-hidden="true">▦</span>
             <span class="kpi-val">20 Line</span>
             <small>26 Hari Kerja</small>
           </div>
+
           <div class="kpi-mini">
             <span class="kpi-icon" aria-hidden="true">◎</span>
             <span class="kpi-val">8,57</span>
@@ -57,41 +63,61 @@
           <span aria-hidden="true"></span>
           PRODUCTION MONITORING SYSTEM
         </div>
+
         <small>Ungaran Sari Garments · Dress II</small>
       </div>
     </aside>
 
     <!-- RIGHT PANEL -->
     <div class="auth-panel">
+
       <div class="login-heading">
         <div class="login-icon" aria-hidden="true">🔐</div>
+
         <p class="eyebrow">OPERATOR &amp; ADMIN ACCESS</p>
+
         <h1>Masuk ke Mode Input</h1>
+
         <p class="subcopy">
           Gunakan email atau ID karyawan dan kata sandi untuk melanjutkan ke halaman input.
         </p>
       </div>
 
+      <!-- FLASH MESSAGE -->
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
           <div class="flash-stack" role="status" aria-live="polite">
             {% for category, message in messages %}
-              <div class="flash flash-{{ category }}">{{ message }}</div>
+              <div class="flash flash-{{ category }}">
+                {{ message }}
+              </div>
             {% endfor %}
           </div>
         {% endif %}
       {% endwith %}
 
+      <!-- LOGIN FORM -->
       <form
-        method="post"
-        action="{{ url_for('login', next=request.args.get('next')) }}"
+        method="POST"
+        action="{{ url_for('login') }}"
         class="auth-form"
         novalidate
       >
+
+        <!-- Menyimpan halaman tujuan setelah login -->
+        <input
+          type="hidden"
+          name="next"
+          value="{{ next_url or request.args.get('next') or url_for('live_pulse') }}"
+        >
+
+        <!-- EMAIL -->
         <div class="field">
           <label for="email">Email / ID Karyawan</label>
+
           <div class="input-wrap">
             <span class="input-icon" aria-hidden="true">✉</span>
+
             <input
               id="email"
               name="email"
@@ -104,13 +130,19 @@
           </div>
         </div>
 
+        <!-- PASSWORD -->
         <div class="field">
           <div class="field-top">
             <label for="password">Kata Sandi</label>
-            <a href="{{ url_for('kontak') }}" class="link-muted">Minta reset akses</a>
+
+            <a href="{{ url_for('kontak') }}" class="link-muted">
+              Minta reset akses
+            </a>
           </div>
+
           <div class="password-wrap">
             <span class="input-icon" aria-hidden="true">▣</span>
+
             <input
               id="password"
               name="password"
@@ -119,45 +151,64 @@
               autocomplete="current-password"
               required
             >
+
             <button
               type="button"
               class="toggle-pass"
               id="togglePass"
               aria-label="Tampilkan kata sandi"
-            >Lihat</button>
+            >
+              Lihat
+            </button>
           </div>
         </div>
 
+        <!-- LOGIN META -->
         <div class="auth-meta-row">
           <label class="check-row">
-            <input type="checkbox" name="remember" value="1">
+            <input
+              type="checkbox"
+              name="remember"
+              value="1"
+            >
             <span>Pertahankan sesi shift ini</span>
           </label>
-          <a href="{{ url_for('dashboard') }}" class="link-back">← Kembali ke Dashboard</a>
+
+          <a href="{{ url_for('dashboard') }}" class="link-back">
+            ← Kembali ke Dashboard
+          </a>
         </div>
 
+        <!-- SUBMIT -->
         <button type="submit" class="btn-primary">
           <span>Masuk &amp; Lanjutkan</span>
           <span class="btn-arrow" aria-hidden="true">→</span>
         </button>
+
       </form>
 
+      <!-- DIVIDER -->
       <div class="login-divider">
         <span></span>
         <small>DRESS II SEWING</small>
         <span></span>
       </div>
 
+      <!-- SUPPORT -->
       <div class="support-info">
         <p>Kendala data Excel atau akses?</p>
-        <a href="{{ url_for('kontak') }}">Hubungi tim IE</a>
+
+        <a href="{{ url_for('kontak') }}">
+          Hubungi tim IE
+        </a>
       </div>
 
+      <!-- COPYRIGHT -->
       <div class="login-copyright">
         © 2026 Dress II Sewing Performance
       </div>
-    </div>
 
+    </div>
   </div>
 </section>
 {% endblock %}
@@ -167,13 +218,22 @@
   (() => {
     const btn = document.getElementById("togglePass");
     const input = document.getElementById("password");
+
     if (!btn || !input) return;
 
     btn.addEventListener("click", () => {
       const isHidden = input.type === "password";
+
       input.type = isHidden ? "text" : "password";
+
       btn.textContent = isHidden ? "Sembunyi" : "Lihat";
-      btn.setAttribute("aria-label", isHidden ? "Sembunyikan kata sandi" : "Tampilkan kata sandi");
+
+      btn.setAttribute(
+        "aria-label",
+        isHidden
+          ? "Sembunyikan kata sandi"
+          : "Tampilkan kata sandi"
+      );
     });
   })();
 </script>
