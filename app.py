@@ -906,6 +906,17 @@ def live_pulse():
         payload=payload,
     )
 
+@app.route("/admin/live-pulse")
+@role_required("admin", "supervisor")
+def admin_live_pulse():
+    tanggal = _normalize_date(request.args.get("tanggal"))
+    payload = build_live_pulse_payload(tanggal)
+    return render_template(
+        "live_pulse.html",
+        tanggal=tanggal,
+        tanggal_label=_format_date_label(tanggal),
+        payload=payload,
+    )
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
