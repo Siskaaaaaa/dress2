@@ -476,182 +476,439 @@ def role_required(*roles):
     return decorator
 
 
+
 def load_excel_dashboard():
+    """
+    Membaca data dashboard dari Excel.
+
+    Mengembalikan struktur:
+    kpi, weekly, trend, chiefs, lines.
+
+    Catatan:
+    Fungsi ini tetap menggunakan Excel sebagai sumber data.
+    Belum mengambil data hasil input/upload dari Supabase.
+    """
+
     fallback = {
         "kpi": {
-            "periode_label": "01 – 17 Des 2026",
-            "no_of_line": 20,
-            "hari_kerja": 26,
-            "actual_mtd": 59801,
-            "plan_mtd": 68506,
-            "ach_mtd": 0.8729,
-            "net_var_mtd": -8705,
-            "prod_mtd": 9.06,
-            "prod_budget_mc": 8.57,
-            "act_per_day": 3327,
-            "plan_per_day": 4280,
-            "prod_bulan": 118093,
-            "mc_used_bulan": 13770,
+            "periode_label": "-",
+            "no_of_line": 0,
+            "hari_kerja": 0,
+            "actual_mtd": 0,
+            "plan_mtd": 0,
+            "ach_mtd": 0,
+            "net_var_mtd": 0,
+            "prod_mtd": 0,
+            "prod_budget_mc": 0,
+            "act_per_day": 0,
+            "plan_per_day": 0,
+            "prod_bulan": 0,
+            "mc_used_bulan": 0,
         },
         "weekly": [],
         "trend": [],
         "chiefs": [],
         "lines": [],
     }
-    if not os.path.exists(EXCEL_PATH):
-        return fallback
 
     wb = None
+
+    # --------------------------------------------------
+    # 1. VALIDASI FILE EXCEL
+    # --------------------------------------------------
     try:
-        wb = openpyxl.load_workbook(EXCEL_PATH, data_only=True)
-        ws_d = wb["DASHBOARD"] if "DASHBOARD" in wb.sheetnames else None
-        if ws_d is None:
+        if not EXCEL_PATH or not os.path.isfile(EXCEL_PATH):
+            app.logger.warning(
+                "Dashboard Excel tidak ditemukan: %s",
+                EXCEL_PATH
+            )
             return fallback
 
+        # --------------------------------------------------
+        # 2. BACA WORKBOOK
+        # --------------------------------------------------
+        wb = openpyxl.load_workbook(
+            EXCEL_PATH,
+            read_only=True,
+            data_only=True
+        )
+
+        if "DASHBOARD" not in wb.sheetnames:
+            app.logger.warning(
+                "Worksheet DASHBOARD tidak ditemukan."
+            )
+            return fallback
+
+        ws_d = wb["DASHBOARD"]
+
+        # --------------------------------------------------
+        # 3. HELPER PEMBACAAN DATA
+        # --------------------------------------------------
+        def cell_value(ws, cell, default=None):
+            try:
+                value = ws[cell].value
+                return default if value is None else value
+            except Exception:
+                return default
+
+        def number(value, default=0):
+            try:
+                if value is None or str(value).strip() == "":
+                    return default
+
+                return _num(value, default)
+
+            except (TypeError, ValueError, OverflowError):
+                return default
+
+        def safe_text(value, default="-"):
+            if value is None:
+                return default
+
+            result = str(value).strip()
+
+            return result if result else default
+
+        def format_date(value):
+            if value is None:
+                return ""
+
+            if isinstance(value, (datetime,)):
+                return value.strftime("%d %b")
+
+            return str(value).strip()
+
+        # --------------------------------------------------
+        # 4. KPI DASHBOARD
+        # --------------------------------------------------
+        actual_mtd = number(
+            cell_value(ws_d, "B11"),
+            0
+        )
+
+        plan_mtd = number(
+            cell_value(ws_d, "B12"),
+            0
+        )
+
+        ach_default = (
+            actual_mtd / plan_mtd
+            if plan_mtd > 0
+            else 0
+        )
+
         kpi = {
-            "periode_label": "01 – 17 Des 2026",
-            "no_of_line": _num(ws_d["F6"].value, 20),
-            "hari_kerja": _num(ws_d["H8"].value, 26),
-            "actual_mtd": _num(ws_d["B11"].value, 59801),
-            "plan_mtd": _num(ws_d["B12"].value, 68506),
-            "ach_mtd": _num(ws_d["D11"].value, 0.8729),
-            "net_var_mtd": _num(ws_d["F11"].value, -8705),
-            "prod_mtd": _num(ws_d["J11"].value, 9.06),
-            "prod_budget_mc": _num(ws_d["F8"].value, 8.57),
-            "act_per_day": _num(ws_d["B15"].value, 3327),
-            "plan_per_day": _num(ws_d["D15"].value, 4280),
-            "prod_bulan": _num(ws_d["B6"].value, 118093),
-            "mc_used_bulan": _num(ws_d["H6"].value, 13770),
+            "periode_label": safe_text(
+                cell_value(ws_d, "B3"),
+                "-"
+            ),
+
+            "no_of_line": int(number(
+                cell_value(ws_d, "F6"),
+                0
+            )),
+
+            "hari_kerja": int(number(
+                cell_value(ws_d, "H8"),
+                0
+            )),
+
+            "actual_mtd": actual_mtd,
+
+            "plan_mtd": plan_mtd,
+
+            "ach_mtd": number(
+                cell_value(ws_d, "D11"),
+                ach_default
+            ),
+
+            "net_var_mtd": number(
+                cell_value(ws_d, "F11"),
+                actual_mtd - plan_mtd
+            ),
+
+            "prod_mtd": number(
+                cell_value(ws_d, "J11"),
+                0
+            ),
+
+            "prod_budget_mc": number(
+                cell_value(ws_d, "F8"),
+                0
+            ),
+
+            "act_per_day": number(
+                cell_value(ws_d, "B15"),
+                0
+            ),
+
+            "plan_per_day": number(
+                cell_value(ws_d, "D15"),
+                0
+            ),
+
+            "prod_bulan": number(
+                cell_value(ws_d, "B6"),
+                0
+            ),
+
+            "mc_used_bulan": number(
+                cell_value(ws_d, "H6"),
+                0
+            ),
         }
 
+        # --------------------------------------------------
+        # 5. WEEKLY DATA
+        # --------------------------------------------------
         weekly = []
+
         if "WEEKLY" in wb.sheetnames:
             ws_w = wb["WEEKLY"]
-            for r in range(6, 10):
-                wk = ws_w.cell(r, 2).value
+
+            for row in ws_w.iter_rows(
+                min_row=6,
+                max_row=ws_w.max_row,
+                min_col=2,
+                max_col=10,
+                values_only=True
+            ):
+                wk = row[0]
+
                 if wk is None:
                     continue
-                start_dt = ws_w.cell(r, 3).value
-                end_dt = ws_w.cell(r, 4).value
-                weekly.append(
-                    {
-                        "week": wk,
-                        "tgl_mulai": start_dt.strftime("%d %b") if isinstance(start_dt, datetime) else str(start_dt or ""),
-                        "tgl_akhir": end_dt.strftime("%d %b") if isinstance(end_dt, datetime) else str(end_dt or ""),
-                        "plan_week": _num(ws_w.cell(r, 6).value, 0),
-                        "start_up": int(_num(ws_w.cell(r, 8).value, 0)),
-                        "running": int(_num(ws_w.cell(r, 9).value, 0)),
-                        "off": int(_num(ws_w.cell(r, 10).value, 0)),
-                    }
-                )
 
+                weekly.append({
+                    "week": wk,
+                    "tgl_mulai": format_date(row[1]),
+                    "tgl_akhir": format_date(row[2]),
+                    "plan_week": number(row[4], 0),
+                    "start_up": int(number(row[6], 0)),
+                    "running": int(number(row[7], 0)),
+                    "off": int(number(row[8], 0)),
+                })
+
+        # --------------------------------------------------
+        # 6. TREND DATA
+        # --------------------------------------------------
         trend = []
+
         if "TREND" in wb.sheetnames:
             ws_t = wb["TREND"]
-            for r in range(6, 33):
-                tgl = ws_t.cell(r, 2).value
-                act = ws_t.cell(r, 8).value
-                plan = ws_t.cell(r, 7).value
-                if tgl is not None and (act is not None or plan is not None):
-                    trend.append(
-                        {
-                            "tgl": int(_num(tgl, r - 5)),
-                            "plan": _num(plan, 0),
-                            "actual": _num(act, 0) if act is not None else None,
-                        }
-                    )
 
+            for row_index, row in enumerate(
+                ws_t.iter_rows(
+                    min_row=6,
+                    max_row=ws_t.max_row,
+                    min_col=2,
+                    max_col=8,
+                    values_only=True
+                ),
+                start=6
+            ):
+                tgl = row[0]
+                plan = row[5]
+                act = row[6]
+
+                if tgl is None:
+                    continue
+
+                if act is None and plan is None:
+                    continue
+
+                trend.append({
+                    "tgl": int(number(tgl, row_index - 5)),
+                    "plan": number(plan, 0),
+                    "actual": (
+                        number(act, 0)
+                        if act is not None
+                        else None
+                    ),
+                })
+
+        # --------------------------------------------------
+        # 7. CHIEF DATA
+        # --------------------------------------------------
         chiefs = []
-        for r in range(43, 48):
-            chief_name = ws_d.cell(r, 2).value
+
+        for row in ws_d.iter_rows(
+            min_row=43,
+            max_row=ws_d.max_row,
+            min_col=2,
+            max_col=9,
+            values_only=True
+        ):
+            chief_name = row[0]
+
             if chief_name is None:
                 continue
-            plan_b = _num(ws_d.cell(r, 4).value, 0)
-            plan_m = _num(ws_d.cell(r, 5).value, 0)
-            act_m = _num(ws_d.cell(r, 6).value, 0)
-            var_m = _num(ws_d.cell(r, 7).value, act_m - plan_m)
-            ach_raw = ws_d.cell(r, 8).value
-            ach_m = _num(ach_raw, (act_m / plan_m) if plan_m > 0 else 0)
-            chiefs.append(
-                {
-                    "chief": str(chief_name).strip(),
-                    "plan_bulan": plan_b,
-                    "plan_mtd": plan_m,
-                    "actual_mtd": act_m,
-                    "variance": var_m,
-                    "ach": ach_m,
-                    "remarks": str(ws_d.cell(r, 9).value or "").strip(),
-                }
+
+            chief_text = safe_text(chief_name, "")
+
+            if not chief_text:
+                continue
+
+            if chief_text.upper().startswith("TOTAL"):
+                continue
+
+            plan_b = number(row[2], 0)
+            plan_m = number(row[3], 0)
+            act_m = number(row[4], 0)
+            var_m = number(row[5], act_m - plan_m)
+
+            ach_default = (
+                act_m / plan_m
+                if plan_m > 0
+                else 0
             )
 
-        lines = []
-        for r in range(51, 75):
-            line_code = ws_d.cell(r, 2).value
-            sup = ws_d.cell(r, 3).value
-            if line_code is None and sup is None:
+            chiefs.append({
+                "chief": chief_text,
+                "plan_bulan": plan_b,
+                "plan_mtd": plan_m,
+                "actual_mtd": act_m,
+                "variance": var_m,
+                "ach": number(row[6], ach_default),
+                "remarks": safe_text(row[7], ""),
+            })
+
+            # Batasi pembacaan pada area chief yang ditentukan.
+            if len(chiefs) >= 5:
                 break
+
+        # --------------------------------------------------
+        # 8. LINE DATA
+        # --------------------------------------------------
+        lines = []
+
+        for row in ws_d.iter_rows(
+            min_row=51,
+            max_row=min(ws_d.max_row, 100),
+            min_col=2,
+            max_col=9,
+            values_only=True
+        ):
+            line_code = row[0]
+            supervisor = row[1]
+
+            if line_code is None and supervisor is None:
+                break
+
             if line_code is None:
                 continue
-            code_str = str(line_code).strip()
+
+            code_str = safe_text(line_code, "")
+
+            if not code_str:
+                continue
+
             if code_str.upper().startswith("TOTAL"):
                 continue
-            plan_b = _num(ws_d.cell(r, 4).value, 0)
-            plan_m = _num(ws_d.cell(r, 5).value, 0)
-            act_m = _num(ws_d.cell(r, 6).value, 0)
-            var_m = _num(ws_d.cell(r, 7).value, act_m - plan_m)
-            ach_raw = ws_d.cell(r, 8).value
-            ach_m = _num(ach_raw, (act_m / plan_m) if plan_m > 0 else 0)
-            lines.append(
-                {
-                    "line": code_str,
-                    "supervisor": str(sup or "-").strip(),
-                    "chief": str(sup or "-").strip(),
-                    "plan_bulan": plan_b,
-                    "plan_mtd": plan_m,
-                    "actual_mtd": act_m,
-                    "variance": var_m,
-                    "ach": ach_m,
-                    "remarks": str(ws_d.cell(r, 9).value or "").strip(),
-                }
+
+            plan_b = number(row[2], 0)
+            plan_m = number(row[3], 0)
+            act_m = number(row[4], 0)
+            var_m = number(row[5], act_m - plan_m)
+
+            ach_default = (
+                act_m / plan_m
+                if plan_m > 0
+                else 0
             )
 
+            lines.append({
+                "line": code_str,
+                "supervisor": safe_text(supervisor, "-"),
+
+                # Jangan menyamakan chief dengan supervisor
+                # jika sumber chief belum tersedia.
+                "chief": "-",
+
+                "plan_bulan": plan_b,
+                "plan_mtd": plan_m,
+                "actual_mtd": act_m,
+                "variance": var_m,
+                "ach": number(row[6], ach_default),
+                "remarks": safe_text(row[7], ""),
+            })
+
+        # --------------------------------------------------
+        # 9. FALLBACK DATA LINE DARI PRODUCTIVITY
+        # --------------------------------------------------
         if not lines and "PRODUCTIVITY" in wb.sheetnames:
             ws_p = wb["PRODUCTIVITY"]
-            for r in range(11, 35):
-                line_code = ws_p.cell(r, 2).value
+
+            for row in ws_p.iter_rows(
+                min_row=11,
+                max_row=min(ws_p.max_row, 100),
+                min_col=2,
+                max_col=7,
+                values_only=True
+            ):
+                line_code = row[0]
+
                 if line_code is None:
                     continue
-                plan_m = _num(ws_p.cell(r, 6).value, 0)
-                act_m = _num(ws_p.cell(r, 7).value, 0)
-                lines.append(
-                    {
-                        "line": str(line_code).strip(),
-                        "supervisor": str(ws_p.cell(r, 3).value or "-").strip(),
-                        "chief": str(ws_p.cell(r, 3).value or "-").strip(),
-                        "mp": int(_num(ws_p.cell(r, 4).value, 0)),
-                        "plan_bulan": 0,
-                        "plan_mtd": plan_m,
-                        "actual_mtd": act_m,
-                        "variance": act_m - plan_m,
-                        "ach": (act_m / plan_m) if plan_m > 0 else 0,
-                        "remarks": "",
-                    }
+
+                plan_m = number(row[4], 0)
+                act_m = number(row[5], 0)
+
+                ach = (
+                    act_m / plan_m
+                    if plan_m > 0
+                    else 0
                 )
 
-        return {"kpi": kpi, "weekly": weekly, "trend": trend, "chiefs": chiefs, "lines": lines}
-    except Exception as exc:
-        app.logger.warning("Excel dashboard load failed, using fallback: %s", exc)
+                lines.append({
+                    "line": safe_text(line_code, ""),
+                    "supervisor": safe_text(row[1], "-"),
+                    "chief": "-",
+                    "mp": int(number(row[2], 0)),
+                    "plan_bulan": 0,
+                    "plan_mtd": plan_m,
+                    "actual_mtd": act_m,
+                    "variance": act_m - plan_m,
+                    "ach": ach,
+                    "remarks": "",
+                })
+
+        # --------------------------------------------------
+        # 10. HASIL AKHIR
+        # --------------------------------------------------
+        result = {
+            "kpi": kpi,
+            "weekly": weekly,
+            "trend": trend,
+            "chiefs": chiefs,
+            "lines": lines,
+        }
+
+        app.logger.info(
+            "Dashboard Excel berhasil dibaca: "
+            "weekly=%s, trend=%s, chiefs=%s, lines=%s",
+            len(weekly),
+            len(trend),
+            len(chiefs),
+            len(lines)
+        )
+
+        return result
+
+    except Exception:
+        app.logger.exception(
+            "Gagal membaca data Excel Dashboard."
+        )
+
         return fallback
+
     finally:
         if wb is not None:
             try:
                 wb.close()
             except Exception:
-                pass
-
-
-
-
+                app.logger.warning(
+                    "Gagal menutup workbook Excel."
+                )
 
 def build_live_pulse_payload(tanggal: str | None = None):
     """
@@ -1941,7 +2198,7 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
         len(normalized_items),
         synced_count,
     )
-    
+
 @app.route("/kontak", methods=["GET", "POST"])
 def kontak():
     if request.method == "POST":
