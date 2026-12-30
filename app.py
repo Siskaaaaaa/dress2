@@ -1672,23 +1672,17 @@ def _load_imported_perf_by_date(tanggal: str) -> list[dict]:
         return []
 
 
+
 @app.route("/input-harian", methods=["GET", "POST"])
 @role_required("admin", "supervisor")
 def input_harian():
-    data = load_excel_dashboard()
 
     allowed_jenis = {"ACTUAL", "LOADING", "JAM", "PLAN"}
+
     skip_keywords = (
-        "TOTAL",
-        "SUBTOTAL",
-        "GRAND",
-        "MTD",
-        "REKAP",
-        "SUMMARY",
-        "RATA",
-        "AVG",
-        "AVERAGE",
-        "JUMLAH",
+        "TOTAL", "SUBTOTAL", "GRAND", "MTD",
+        "REKAP", "SUMMARY", "RATA", "AVG",
+        "AVERAGE", "JUMLAH",
     )
 
     def parse_number(value):
@@ -1705,6 +1699,7 @@ def input_harian():
                 text = text.replace(".", "").replace(",", ".")
             else:
                 text = text.replace(",", "")
+
         elif "," in text:
             text = text.replace(",", ".")
 
@@ -1714,6 +1709,7 @@ def input_harian():
             return None
 
     def parse_performance_excel(workbook):
+
         sheet_mapping = {
             "INPUT_ACTUAL": "ACTUAL",
             "INPUT_LOADING": "LOADING",
@@ -1735,6 +1731,7 @@ def input_harian():
             )
 
         for sheet_name, jenis in sheet_mapping.items():
+
             ws = workbook[sheet_name]
 
             if str(ws.cell(5, 2).value or "").strip().upper() != "TANGGAL":
@@ -1742,11 +1739,10 @@ def input_harian():
                     f"Header tanggal pada sheet {sheet_name} tidak sesuai."
                 )
 
-            # E sampai U = 17 kolom Line.
-            # V adalah LINE TERINPUT, tidak boleh diimpor.
             line_columns = {}
 
             for col in range(5, 22):
+
                 line_value = ws.cell(5, col).value
                 chief_value = ws.cell(4, col).value
 
@@ -1759,7 +1755,7 @@ def input_harian():
                 if not line or line.startswith("LINE "):
                     continue
 
-                if any(k in line for k in skip_keywords):
+                if any(keyword in line for keyword in skip_keywords):
                     continue
 
                 line_columns[col] = {
@@ -1773,13 +1769,18 @@ def input_harian():
                 )
 
             for row_idx in range(6, ws.max_row + 1):
+
                 tanggal_value = ws.cell(row_idx, 2).value
 
                 if tanggal_value is None:
                     continue
 
                 raw_tgl_str = str(tanggal_value).strip().upper()
-                if not raw_tgl_str or any(k in raw_tgl_str for k in skip_keywords):
+
+                if not raw_tgl_str:
+                    continue
+
+                if any(keyword in raw_tgl_str for keyword in skip_keywords):
                     continue
 
                 if hasattr(tanggal_value, "strftime"):
@@ -1791,9 +1792,9 @@ def input_harian():
                     continue
 
                 for col, line_info in line_columns.items():
+
                     raw_value = ws.cell(row_idx, col).value
 
-                    # Kosong tidak diimpor, tetapi angka 0 tetap diimpor.
                     if raw_value is None or str(raw_value).strip() == "":
                         continue
 
@@ -1802,7 +1803,8 @@ def input_harian():
                     if nilai is None:
                         raise ValueError(
                             f"Nilai tidak valid pada sheet {sheet_name}, "
-                            f"baris {row_idx}, Line {line_info['line']}."
+                            f"baris {row_idx}, "
+                            f"Line {line_info['line']}."
                         )
 
                     imported_rows.append({
@@ -1822,8 +1824,11 @@ def input_harian():
 
         return imported_rows
 
+    # ==================================================
+    # POST REQUEST
+    # ==================================================
     if request.method == "POST":
-        # Default replace_master agar upload Excel tidak menumpuk data lama/dummy
+
         mode = (
             request.form.get("mode") or "replace_master"
         ).strip().lower()
@@ -1836,48 +1841,66 @@ def input_harian():
             or request.files.get("file")
         )
 
-        # ==========================================
+        # ==================================================
         # UPLOAD EXCEL
-        # ==========================================
+        # ==================================================
         if excel_file and excel_file.filename:
+
             if not excel_file.filename.lower().endswith(".xlsx"):
                 flash("Format file harus .xlsx.", "error")
                 return redirect(url_for("input_harian"))
 
+            wb = None
+
             try:
+
                 wb = openpyxl.load_workbook(
                     excel_file.stream,
                     data_only=True,
                     read_only=True
                 )
 
-                try:
-                    normalized_items = parse_performance_excel(wb)
-                finally:
-                    wb.close()
+                normalized_items = parse_performance_excel(wb)
 
             except Exception as exc:
+
                 app.logger.exception(
                     "Gagal membaca Excel Sewing Performance"
                 )
-                flash(f"Gagal membaca Excel: {exc}", "error")
+
+                flash(
+                    f"Gagal membaca Excel: {exc}",
+                    "error"
+                )
+
                 return redirect(url_for("input_harian"))
 
+            finally:
+
+                if wb is not None:
+                    wb.close()
+
+            # ==================================================
+            # SINKRONISASI
+            # ==================================================
             try:
+
                 sync_imported_rows_to_performance(
                     normalized_items,
                     mode=mode
                 )
 
-                drafts = session.get("input_drafts", [])
                 if mode == "replace_master":
                     drafts = list(normalized_items)
                 else:
+                    drafts = list(session.get("input_drafts", []))
                     drafts.extend(normalized_items)
+
                 session["input_drafts"] = drafts[-200:]
                 session.modified = True
 
                 summary = {}
+
                 for item in normalized_items:
                     jenis = item["jenis"]
                     summary[jenis] = summary.get(jenis, 0) + 1
@@ -1889,15 +1912,17 @@ def input_harian():
 
                 flash(
                     f"Berhasil membaca {len(normalized_items)} data "
-                    f"dari {excel_file.filename} (mode: {mode}). "
-                    f"Rincian: {summary_text}.",
+                    f"dari {excel_file.filename}. "
+                    f"Mode: {mode}. Rincian: {summary_text}.",
                     "success"
                 )
 
             except Exception as exc:
+
                 app.logger.exception(
                     "Gagal sinkronisasi Excel ke database"
                 )
+
                 flash(
                     f"Gagal sinkronisasi Excel: {exc}",
                     "error"
@@ -1905,9 +1930,9 @@ def input_harian():
 
             return redirect(url_for("input_harian"))
 
-        # ==========================================
+        # ==================================================
         # INPUT MANUAL
-        # ==========================================
+        # ==================================================
         tanggal = _normalize_date(request.form.get("tanggal"))
 
         jenis = (
@@ -1955,13 +1980,15 @@ def input_harian():
         }
 
         try:
+
             sync_imported_rows_to_performance(
                 [entry],
                 mode="merge"
             )
 
-            drafts = session.get("input_drafts", [])
+            drafts = list(session.get("input_drafts", []))
             drafts.append(entry)
+
             session["input_drafts"] = drafts[-200:]
             session.modified = True
 
@@ -1971,15 +1998,23 @@ def input_harian():
             )
 
         except Exception as exc:
+
             app.logger.exception(
                 "Gagal sinkronisasi input manual"
             )
+
             flash(
                 f"Gagal menyinkronkan input harian: {exc}",
                 "error"
             )
 
         return redirect(url_for("input_harian"))
+
+    # ==================================================
+    # GET REQUEST
+    # Dashboard hanya dibaca saat membuka halaman
+    # ==================================================
+    data = load_excel_dashboard()
 
     return render_template(
         "input_harian.html",
@@ -1990,9 +2025,16 @@ def input_harian():
 
 def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
     """
-    Sinkronisasi data import Excel dan input manual.
-    Data disimpan ke JSON dan PLAN/ACTUAL dikirim ke pulse DB.
+    Sinkronisasi data Excel dan input manual.
+
+    Data:
+    1. Dinormalisasi satu kali.
+    2. Disimpan ke JSON.
+    3. Dikelompokkan berdasarkan tanggal dan Line.
+    4. PLAN dan ACTUAL disinkronkan ke Pulse DB.
+    5. Cache dashboard dibersihkan.
     """
+
     if not imported_items:
         return
 
@@ -2001,12 +2043,13 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
 
     now_str = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
-    # ==========================================
+    # ==================================================
     # 1. NORMALISASI DATA
-    # ==========================================
+    # ==================================================
     normalized_items = []
 
     for item in imported_items:
+
         tanggal = _normalize_date(item.get("tanggal"))
 
         line = str(
@@ -2051,9 +2094,9 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
             "by": item.get("by"),
         })
 
-    # ==========================================
-    # 2. SIMPAN KE JSON (DEDUPE PER TANGGAL + LINE + JENIS)
-    # ==========================================
+    # ==================================================
+    # 2. LOAD JSON
+    # ==================================================
     IMPORTED_PERF_PATH.parent.mkdir(
         parents=True,
         exist_ok=True
@@ -2062,53 +2105,103 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
     store = {}
 
     if mode == "merge" and IMPORTED_PERF_PATH.exists():
+
         try:
+
             loaded = json.loads(
-                IMPORTED_PERF_PATH.read_text(encoding="utf-8")
+                IMPORTED_PERF_PATH.read_text(
+                    encoding="utf-8"
+                )
             )
+
             if isinstance(loaded, dict):
                 store = loaded
+
         except Exception:
+
+            app.logger.exception(
+                "Gagal membaca JSON imported performance"
+            )
+
             store = {}
 
+    # ==================================================
+    # 3. INDEX DATA JSON AGAR TIDAK MENCARI BERULANG
+    # ==================================================
+    indexes = {}
+
+    for tanggal, rows in store.items():
+
+        if not isinstance(rows, list):
+            continue
+
+        indexes[tanggal] = {}
+
+        for index, old_item in enumerate(rows):
+
+            key = (
+                str(old_item.get("line") or "").strip().upper(),
+                str(old_item.get("jenis") or "").strip().upper()
+            )
+
+            indexes[tanggal][key] = index
+
+    # ==================================================
+    # 4. UPDATE JSON
+    # ==================================================
     for item in normalized_items:
+
         tanggal = item["tanggal"]
+
         store.setdefault(tanggal, [])
 
-        existing_index = None
-        for index, old_item in enumerate(store[tanggal]):
-            if (
-                str(old_item.get("line") or "").strip().upper()
-                == item["line"]
-                and str(old_item.get("jenis") or "").strip().upper()
-                == item["jenis"]
-            ):
-                existing_index = index
-                break
+        indexes.setdefault(tanggal, {})
+
+        key = (
+            item["line"],
+            item["jenis"]
+        )
+
+        existing_index = indexes[tanggal].get(key)
 
         if existing_index is not None:
+
             store[tanggal][existing_index] = item
+
         else:
+
             store[tanggal].append(item)
 
+            indexes[tanggal][key] = (
+                len(store[tanggal]) - 1
+            )
+
+    # ==================================================
+    # 5. SIMPAN JSON
+    # ==================================================
     IMPORTED_PERF_PATH.write_text(
         json.dumps(
             store,
             ensure_ascii=False,
-            indent=2
+            separators=(",", ":")
         ),
         encoding="utf-8"
     )
 
-    # ==========================================
-    # 3. KELOMPOKKAN BERDASARKAN TANGGAL + LINE
-    # ==========================================
+    # ==================================================
+    # 6. GROUP DATA BERDASARKAN TANGGAL + LINE
+    # ==================================================
     grouped = {}
 
     for item in normalized_items:
-        key = (item["tanggal"], item["line"])
+
+        key = (
+            item["tanggal"],
+            item["line"]
+        )
 
         if key not in grouped:
+
             grouped[key] = {
                 "tanggal": item["tanggal"],
                 "line_code": item["line"],
@@ -2130,22 +2223,30 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
         nilai = item["nilai"]
 
         if jenis == "PLAN":
+
             group["plan"] = nilai
             group["has_plan"] = True
+
         elif jenis == "ACTUAL":
+
             group["actual"] = nilai
             group["has_actual"] = True
+
         elif jenis == "LOADING":
+
             group["loading"] = nilai
+
         elif jenis == "JAM":
+
             group["jam"] = nilai
 
-    # ==========================================
-    # 4. SINKRONKAN PLAN + ACTUAL KE PULSE DB
-    # ==========================================
+    # ==================================================
+    # 7. SINKRONISASI PULSE DB
+    # ==================================================
     synced_count = 0
 
     for group in grouped.values():
+
         if not group["has_plan"] and not group["has_actual"]:
             continue
 
@@ -2171,31 +2272,49 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
         }
 
         if group["has_plan"]:
+
             schedule["daily_plan"] = group["plan"]
             schedule["work_plan"] = group["plan"]
+
             hourly_entry["work_plan"] = group["plan"]
 
         if group["has_actual"]:
+
             hourly_entry["actual_pcs"] = group["actual"]
 
-        _save_pulse_to_db(schedule, hourly_entry)
+        _save_pulse_to_db(
+            schedule,
+            hourly_entry
+        )
+
         synced_count += 1
 
-    # ==========================================
-    # 5. BERSIHKAN CACHE
-    # ==========================================
+    # ==================================================
+    # 8. CLEAR CACHE
+    # ==================================================
     for fn_name in (
         "load_excel_dashboard",
         "load_weekly_performance_payload",
     ):
+
         fn = globals().get(fn_name)
+
         if fn and hasattr(fn, "cache_clear"):
+
             fn.cache_clear()
 
+    # ==================================================
+    # 9. LOG
+    # ==================================================
     app.logger.info(
-        "Performance sync selesai (%s): %s baris, %s kombinasi tanggal-line.",
+        "Performance sync selesai | "
+        "Mode: %s | "
+        "Total data: %s | "
+        "Tanggal-Line: %s | "
+        "Pulse synced: %s",
         mode,
         len(normalized_items),
+        len(grouped),
         synced_count,
     )
 
