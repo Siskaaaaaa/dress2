@@ -713,3 +713,117 @@
     width: 100%;
   }
 }
+
+/* =====================================================
+   OT MONITORING - GLOBAL LIGHT & DARK THEME
+===================================================== */
+
+/* LIGHT MODE */
+html[data-theme="light"] .ot-pro-wrap,
+html[data-theme="light"] .ot-d2-wrap {
+    --ot-navy: #0b2d55;
+    --ot-navy-dark: #071f3b;
+    --ot-steel: #2563a6;
+    --ot-steel-soft: #eaf2fc;
+
+    --ot-surface: #ffffff;
+    --ot-bg-soft: #f4f7fb;
+
+    --ot-ink: #172b45;
+    --ot-muted: #64748b;
+    --ot-line: #d7e1eb;
+
+    color: var(--ot-ink);
+}
+
+/* DARK MODE */
+html[data-theme="dark"] .ot-pro-wrap,
+html[data-theme="dark"] .ot-d2-wrap {
+    --ot-navy: #93c5fd;
+    --ot-navy-dark: #07182c;
+    --ot-steel: #60a5fa;
+    --ot-steel-soft: #172d49;
+
+    --ot-surface: #14263d;
+    --ot-bg-soft: #0e1d30;
+
+    --ot-ink: #e5edf7;
+    --ot-muted: #a8b8cc;
+    --ot-line: #2b4059;
+
+    --ot-shadow: 0 8px 24px rgba(0,0,0,.20);
+    --ot-shadow-sm: 0 2px 10px rgba(0,0,0,.16);
+
+    color: var(--ot-ink);
+}
+
+/* HERO */
+html[data-theme="light"] .ot-pro-hero {
+    background: linear-gradient(135deg, #0b2d55, #164275, #2563a6) !important;
+    color: #ffffff !important;
+}
+
+html[data-theme="dark"] .ot-pro-hero {
+    background: linear-gradient(135deg, #07182c, #0b2545, #12365d) !important;
+    color: #ffffff !important;
+}
+
+.ot-pro-hero h1 {
+    color: #ffffff !important;
+}
+
+.ot-pro-hero .ot-eyebrow {
+    color: #93c5fd !important;
+}
+
+.ot-pro-hero .ot-sub {
+    color: #dbeafe !important;
+}
+
+/* ALL CARDS */
+html[data-theme="dark"] .ot-toolbar,
+html[data-theme="dark"] .ot-kpi-card,
+html[data-theme="dark"] .ot-card {
+    background: var(--ot-surface) !important;
+    border-color: var(--ot-line) !important;
+}
+
+/* TEXT */
+html[data-theme="dark"] .ot-kpi-top,
+html[data-theme="dark"] .ot-kpi-foot,
+html[data-theme="dark"] .ot-kpi-val,
+html[data-theme="dark"] .ot-card-head h2,
+html[data-theme="dark"] .ot-card-head p,
+html[data-theme="dark"] .ot-week-label,
+html[data-theme="dark"] .ot-week-var,
+html[data-theme="dark"] .ot-insights,
+html[data-theme="dark"] .ot-legend-row {
+    color: var(--ot-ink) !important;
+}
+
+/* FORM */
+html[data-theme="dark"] .ot-tf-item select,
+html[data-theme="dark"] .ot-d2-filter-item select,
+html[data-theme="dark"] .ot-upload-select,
+html[data-theme="dark"] .ot-upload-field input[type="file"] {
+    background: #0e1d30 !important;
+    color: #e5edf7 !important;
+    border-color: var(--ot-line) !important;
+}
+
+/* UPLOAD */
+html[data-theme="dark"] .ot-upload-panel {
+    background: var(--ot-bg-soft) !important;
+}
+
+/* DONUT */
+html[data-theme="dark"] .ot-donut-hole {
+    background: var(--ot-surface) !important;
+    color: var(--ot-ink) !important;
+    border-color: var(--ot-line) !important;
+}
+
+/* BURGER */
+.ot-pro-hero .d2-ref-burger {
+    color: #ffffff !important;
+}

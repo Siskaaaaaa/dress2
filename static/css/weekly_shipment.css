@@ -559,3 +559,319 @@
   .ws-page .k,
   .ws-page .ws-grid-kpi { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* =========================================
+   WEEKLY SHIPMENT - GLOBAL THEME
+   Mengikuti tombol theme dari base.html
+========================================= */
+
+/* LIGHT MODE */
+html[data-theme="light"] .ws-page {
+    --navy: #0d3b75;
+    --navy-2: #1c5394;
+    --navy-3: #346fb2;
+    --navy-sky: #4c84c4;
+    --navy-dark: #062a54;
+    --steel: #496b8a;
+    --tx: #16263b;
+    --mu: #475569;
+    --line: #d5e0ec;
+    --line-soft: #cbd5e1;
+    --soft: #f8fbff;
+    --bg: #e8eff7;
+
+    --ws-card: #ffffff;
+    --ws-input: #ffffff;
+    --ws-table: #ffffff;
+    --ws-table-head: #eff6ff;
+    --ws-hover: #f1f5f9;
+}
+
+/* DARK MODE */
+html[data-theme="dark"] .ws-page {
+    --navy: #93c5fd;
+    --navy-2: #60a5fa;
+    --navy-3: #3b82f6;
+    --navy-sky: #60a5fa;
+    --navy-dark: #bfdbfe;
+    --steel: #a5b4c7;
+    --tx: #e2e8f0;
+    --mu: #a5b4c7;
+    --line: #3b4d63;
+    --line-soft: #475569;
+    --soft: #263449;
+    --bg: #111827;
+
+    --ws-card: #1e293b;
+    --ws-input: #263449;
+    --ws-table: #1e293b;
+    --ws-table-head: #263449;
+    --ws-hover: #334155;
+
+    --shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    --shadow-hover: 0 8px 22px rgba(0, 0, 0, 0.28);
+}
+
+/* PAGE */
+html[data-theme="dark"] .ws-page .ws-wrap {
+    background: var(--bg) !important;
+    color: var(--tx) !important;
+}
+
+/* HEADER */
+html[data-theme="light"] .ws-page .ws-top {
+    background:
+        linear-gradient(110deg, #ffffff 0%, #eaf2fc 55%, #dceafa 100%) !important;
+    border: 1px solid #d5e3f2 !important;
+    color: #16365c !important;
+    box-shadow: 0 8px 24px rgba(13, 59, 117, 0.08) !important;
+}
+
+html[data-theme="light"] .ws-page .ws-top h1 {
+    color: #123b69 !important;
+}
+
+html[data-theme="light"] .ws-page .ws-eyebrow,
+html[data-theme="light"] .ws-page .ws-top p {
+    color: #547493 !important;
+}
+
+html[data-theme="light"] .ws-page .ws-pill,
+html[data-theme="light"] .ws-page .ws-clock-pill {
+    background: rgba(255, 255, 255, 0.8) !important;
+    border-color: #cbdced !important;
+    color: #173e68 !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-top {
+    background:
+        linear-gradient(110deg, #172b43 0%, #1e3858 55%, #24466d 100%) !important;
+    border-color: #365474 !important;
+    color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-top h1,
+html[data-theme="dark"] .ws-page .ws-eyebrow,
+html[data-theme="dark"] .ws-page .ws-top p,
+html[data-theme="dark"] .ws-page .ws-pill,
+html[data-theme="dark"] .ws-page .ws-clock-pill {
+    color: #f1f5f9 !important;
+}
+
+/* TABS */
+html[data-theme="dark"] .ws-page .ws-tabs {
+    background: #263449 !important;
+    border-color: var(--line) !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-tab {
+    color: var(--mu) !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-tab:hover:not(.is-on) {
+    background: #334155 !important;
+    color: #ffffff !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-tab.is-on {
+    background: #1e40af !important;
+    color: #ffffff !important;
+}
+
+/* CARDS */
+html[data-theme="dark"] .ws-page .card,
+html[data-theme="dark"] .ws-page .ws-card,
+html[data-theme="dark"] .ws-page .ws-kpi-card {
+    background: var(--ws-card) !important;
+    border-color: var(--line) !important;
+    color: var(--tx) !important;
+}
+
+/* CARD TEXT */
+html[data-theme="dark"] .ws-page .ws-card-head h2,
+html[data-theme="dark"] .ws-page .ws-sec-title,
+html[data-theme="dark"] .ws-page .ws-bal-name,
+html[data-theme="dark"] .ws-page .ws-node-top,
+html[data-theme="dark"] .ws-page .ws-node-val,
+html[data-theme="dark"] .ws-page .ws-kpi-val {
+    color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-sub,
+html[data-theme="dark"] .ws-page .ws-kpi-label,
+html[data-theme="dark"] .ws-page .ws-kpi-foot,
+html[data-theme="dark"] .ws-page .ws-legend,
+html[data-theme="dark"] .ws-page .lg,
+html[data-theme="dark"] .ws-page .ws-bal-nums,
+html[data-theme="dark"] .ws-page .ws-node-sub,
+html[data-theme="dark"] .ws-page .ws-arrow {
+    color: var(--mu) !important;
+}
+
+/* KPI ICON */
+html[data-theme="dark"] .ws-page .ws-kpi-ico {
+    background: #263449 !important;
+    border-color: #3b4d63 !important;
+}
+
+/* KPI BAR */
+html[data-theme="dark"] .ws-page .ws-kpi-bar {
+    background: #334155 !important;
+}
+
+/* BALANCE & FLOW */
+html[data-theme="dark"] .ws-page .ws-bal-item,
+html[data-theme="dark"] .ws-page .ws-node {
+    background: #263449 !important;
+    border-color: var(--line) !important;
+}
+
+/* TABLE */
+html[data-theme="dark"] .ws-page .ws-table,
+html[data-theme="dark"] .ws-page .ws-input-table,
+html[data-theme="dark"] .ws-page table {
+    background: var(--ws-table) !important;
+    color: var(--tx) !important;
+}
+
+html[data-theme="dark"] .ws-page th.sub,
+html[data-theme="dark"] .ws-page th.s {
+    background: var(--ws-table-head) !important;
+    color: #bfdbfe !important;
+    border-color: var(--line) !important;
+}
+
+html[data-theme="dark"] .ws-page td {
+    background: var(--ws-table) !important;
+    color: var(--tx) !important;
+    border-color: var(--line) !important;
+}
+
+html[data-theme="dark"] .ws-page td.w-col,
+html[data-theme="dark"] .ws-page td:first-child {
+    background: #1e293b !important;
+    color: #bfdbfe !important;
+}
+
+html[data-theme="dark"] .ws-page tbody tr:hover td {
+    background: var(--ws-hover) !important;
+}
+
+html[data-theme="dark"] .ws-page tfoot td,
+html[data-theme="dark"] .ws-page tr.t td {
+    background: #263449 !important;
+    color: #bfdbfe !important;
+    border-color: var(--line) !important;
+}
+
+/* LIST */
+html[data-theme="dark"] .ws-page ul.ws-list li {
+    color: var(--tx) !important;
+}
+
+/* INPUT */
+html[data-theme="dark"] .ws-page .ws-input-table input,
+html[data-theme="dark"] .ws-page .in input,
+html[data-theme="dark"] .ws-page input,
+html[data-theme="dark"] .ws-page select,
+html[data-theme="dark"] .ws-page textarea {
+    background: var(--ws-input) !important;
+    color: var(--tx) !important;
+    border-color: var(--line) !important;
+}
+
+html[data-theme="dark"] .ws-page input::placeholder,
+html[data-theme="dark"] .ws-page textarea::placeholder {
+    color: #94a3b8 !important;
+}
+
+/* BUTTON */
+html[data-theme="dark"] .ws-page .ws-btn-ghost,
+html[data-theme="dark"] .ws-page .bt.g2 {
+    background: #263449 !important;
+    color: #bfdbfe !important;
+    border-color: var(--line) !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-btn-ghost:hover,
+html[data-theme="dark"] .ws-page .bt.g2:hover {
+    background: #334155 !important;
+}
+
+/* TRANSITION */
+.ws-page .ws-wrap,
+.ws-page .ws-card,
+.ws-page .card,
+.ws-page .ws-kpi-card,
+.ws-page .ws-bal-item,
+.ws-page .ws-node,
+.ws-page .ws-tabs,
+.ws-page .ws-table,
+.ws-page .ws-input-table {
+    transition:
+        background 0.2s ease,
+        color 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+/* =========================================
+   FIX SIDEBAR BURGER - LIGHT & DARK MODE
+========================================= */
+
+html[data-theme="light"] .ws-page .ws-top .ws-burger,
+html:not([data-theme="dark"]) .ws-page .ws-top .ws-burger {
+    display: inline-grid !important;
+    place-items: center !important;
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 9px !important;
+    background: #0d3b75 !important;
+    border: 1px solid #0d3b75 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+    box-shadow: 0 3px 10px rgba(13, 59, 117, 0.2) !important;
+}
+
+html[data-theme="light"] .ws-page .ws-top .ws-burger:hover,
+html:not([data-theme="dark"]) .ws-page .ws-top .ws-burger:hover {
+    background: #1c5394 !important;
+    border-color: #1c5394 !important;
+}
+
+html[data-theme="light"] .ws-page .ws-top .ws-burger svg,
+html[data-theme="light"] .ws-page .ws-top .ws-burger svg *,
+html:not([data-theme="dark"]) .ws-page .ws-top .ws-burger svg,
+html:not([data-theme="dark"]) .ws-page .ws-top .ws-burger svg * {
+    stroke: #ffffff !important;
+    color: #ffffff !important;
+    opacity: 1 !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-top .ws-burger {
+    display: inline-grid !important;
+    place-items: center !important;
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 9px !important;
+    background: rgba(255, 255, 255, 0.16) !important;
+    border: 1px solid rgba(255, 255, 255, 0.28) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+}
+
+html[data-theme="dark"] .ws-page .ws-top .ws-burger svg,
+html[data-theme="dark"] .ws-page .ws-top .ws-burger svg * {
+    stroke: #ffffff !important;
+    color: #ffffff !important;
+    opacity: 1 !important;
+}

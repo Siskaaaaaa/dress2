@@ -313,113 +313,434 @@ def _load_pulse_from_db(tanggal: str | None = None) -> dict | None:
         return None
 
 
+
 def _save_pulse_to_db(schedule: dict, hourly_entry: dict) -> bool:
-    try:
-        conn = get_db_conn()
+    """
+    Simpan schedule dan hourly output ke database.
+
+    Mendukung:
+    - PostgreSQL / Supabase
+    - MySQL
+
+    Fitur:
+    - Normalisasi nama field.
+    - Mendukung beberapa nama alternatif untuk actual PCS.
+    - Mendapatkan schedule_id setelah insert/update.
+    - Menggunakan satu koneksi dan satu transaksi.
+    - Rollback jika terjadi kegagalan.
+    """
+
+    from datetime import datetime
+
+    conn = None
+
+    def get_value(data, *keys, default=None):
+        """Ambil nilai pertama yang tersedia dari beberapa kemungkinan key."""
+        if not isinstance(data, dict):
+            return default
+
+        for key in keys:
+            if key in data and data[key] is not None:
+                return data[key]
+
+        return default
+
+    def to_number(value, default=0):
+        """Pastikan nilai numerik valid."""
+        if value is None or value == "":
+            return default
+
         try:
-            with conn.cursor() as cur:
-                if USE_POSTGRES:
-                    cur.execute(
-                        """
-                        INSERT INTO d2_line_schedules
-                            (tanggal, line_code, shift, buyer_style, daily_plan, work_plan, working_min, start_time, updated_at)
-                        VALUES
-                            (%(tanggal)s, %(line_code)s, %(shift)s, %(buyer_style)s, %(daily_plan)s, %(work_plan)s, %(working_min)s, %(start_time)s, %(updated_at)s)
-                        ON CONFLICT (tanggal, line_code, shift) DO UPDATE SET
-                            buyer_style = EXCLUDED.buyer_style,
-                            daily_plan = EXCLUDED.daily_plan,
-                            work_plan = EXCLUDED.work_plan,
-                            working_min = EXCLUDED.working_min,
-                            start_time = EXCLUDED.start_time,
-                            updated_at = EXCLUDED.updated_at
-                        RETURNING id
-                        """,
-                        schedule,
-                    )
-                    row = cur.fetchone()
-                    schedule_id = row["id"] if row else None
-                else:
-                    cur.execute(
-                        """
-                        INSERT INTO d2_line_schedules
-                            (tanggal, line_code, shift, buyer_style, daily_plan, work_plan, working_min, start_time, updated_at)
-                        VALUES
-                            (%(tanggal)s, %(line_code)s, %(shift)s, %(buyer_style)s, %(daily_plan)s, %(work_plan)s, %(working_min)s, %(start_time)s, %(updated_at)s)
-                        ON DUPLICATE KEY UPDATE
-                            id = LAST_INSERT_ID(id),
-                            buyer_style = VALUES(buyer_style),
-                            daily_plan = VALUES(daily_plan),
-                            work_plan = VALUES(work_plan),
-                            working_min = VALUES(working_min),
-                            start_time = VALUES(start_time),
-                            updated_at = VALUES(updated_at)
-                        """,
-                        schedule,
-                    )
-                    schedule_id = cur.lastrowid
+            if isinstance(value, str):
+                value = value.replace(",", "").strip()
 
-                if not schedule_id:
-                    cur.execute(
-                        """
-                        SELECT id FROM d2_line_schedules
-                        WHERE tanggal = %s AND line_code = %s AND shift = %s
-                        LIMIT 1
-                        """,
-                        (schedule["tanggal"], schedule["line_code"], schedule["shift"]),
-                    )
-                    row = cur.fetchone()
-                    schedule_id = row["id"] if row else None
+            return float(value)
+        except (TypeError, ValueError):
+            return default
 
-                if not schedule_id:
-                    raise RuntimeError("Gagal mendapatkan schedule_id dari d2_line_schedules")
+    def get_row_id(row, description=None):
+        """Mendukung hasil fetchone berbentuk dict maupun tuple."""
+        if not row:
+            return None
 
-                payload_hourly = {
-                    "schedule_id": schedule_id,
-                    "jam_ke": hourly_entry["jam_ke"],
-                    "work_plan": hourly_entry["work_plan"],
-                    "actual_pcs": hourly_entry["actual_pcs"],
-                    "updated_at": hourly_entry["updated_at"],
-                }
+        if isinstance(row, dict):
+            return row.get("id")
 
-                if USE_POSTGRES:
-                    cur.execute(
-                        """
-                        INSERT INTO d2_hourly_outputs
-                            (schedule_id, jam_ke, work_plan, actual_pcs, updated_at)
-                        VALUES
-                            (%(schedule_id)s, %(jam_ke)s, %(work_plan)s, %(actual_pcs)s, %(updated_at)s)
-                        ON CONFLICT (schedule_id, jam_ke) DO UPDATE SET
-                            work_plan = EXCLUDED.work_plan,
-                            actual_pcs = EXCLUDED.actual_pcs,
-                            updated_at = EXCLUDED.updated_at
-                        """,
-                        payload_hourly,
+        if description:
+            columns = [
+                getattr(col, "name", None) or col[0]
+                for col in description
+            ]
+
+            if "id" in columns:
+                return row[columns.index("id")]
+
+        return row[0] if row else None
+
+    try:
+        # ==========================================
+        # 1. VALIDASI INPUT
+        # ==========================================
+        if not isinstance(schedule, dict):
+            raise ValueError("Data schedule harus berupa dictionary.")
+
+        if not isinstance(hourly_entry, dict):
+            raise ValueError("Data hourly_entry harus berupa dictionary.")
+
+        now = datetime.now()
+
+        # ==========================================
+        # 2. NORMALISASI DATA SCHEDULE
+        # ==========================================
+        schedule_data = {
+            "tanggal": get_value(
+                schedule, "tanggal", "date"
+            ),
+
+            "line_code": get_value(
+                schedule, "line_code", "line", "line_name"
+            ),
+
+            "shift": get_value(
+                schedule, "shift", default="1"
+            ),
+
+            "buyer_style": get_value(
+                schedule, "buyer_style", "style", default=""
+            ),
+
+            "daily_plan": to_number(
+                get_value(
+                    schedule,
+                    "daily_plan",
+                    "plan_pcs",
+                    "plan",
+                    default=0
+                )
+            ),
+
+            "work_plan": to_number(
+                get_value(
+                    schedule,
+                    "work_plan",
+                    "hourly_plan",
+                    "plan_jam",
+                    default=0
+                )
+            ),
+
+            "working_min": to_number(
+                get_value(
+                    schedule,
+                    "working_min",
+                    "working_minutes",
+                    default=0
+                )
+            ),
+
+            "start_time": get_value(
+                schedule, "start_time", default=None
+            ),
+
+            "updated_at": get_value(
+                schedule, "updated_at", default=now
+            ),
+        }
+
+        if not schedule_data["tanggal"]:
+            raise ValueError("Tanggal schedule tidak ditemukan.")
+
+        if not schedule_data["line_code"]:
+            raise ValueError("Line code schedule tidak ditemukan.")
+
+        # ==========================================
+        # 3. NORMALISASI DATA HOURLY
+        # ==========================================
+        actual_value = get_value(
+            hourly_entry,
+            "actual_pcs",
+            "actual",
+            "output_pcs",
+            "pcs_actual",
+            "nilai",
+            default=0
+        )
+
+        hourly_data = {
+            "jam_ke": get_value(
+                hourly_entry,
+                "jam_ke",
+                "hour",
+                "jam",
+                default=1
+            ),
+
+            "work_plan": to_number(
+                get_value(
+                    hourly_entry,
+                    "work_plan",
+                    "plan_pcs",
+                    "hourly_plan",
+                    "plan",
+                    default=schedule_data["work_plan"]
+                )
+            ),
+
+            "actual_pcs": to_number(actual_value),
+
+            "updated_at": get_value(
+                hourly_entry,
+                "updated_at",
+                default=schedule_data["updated_at"]
+            ),
+        }
+
+        # Pastikan jam_ke berupa angka
+        try:
+            hourly_data["jam_ke"] = int(hourly_data["jam_ke"])
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"Nilai jam_ke tidak valid: {hourly_data['jam_ke']}"
+            )
+
+        if hourly_data["jam_ke"] <= 0:
+            raise ValueError("jam_ke harus lebih besar dari 0.")
+
+        # ==========================================
+        # 4. BENTUK KONEKSI DATABASE
+        # ==========================================
+        conn = get_db_conn()
+
+        if conn is None:
+            raise RuntimeError("Koneksi database tidak tersedia.")
+
+        # ==========================================
+        # 5. SIMPAN / UPDATE SCHEDULE
+        # ==========================================
+        with conn.cursor() as cur:
+
+            if USE_POSTGRES:
+
+                cur.execute(
+                    """
+                    INSERT INTO d2_line_schedules
+                    (
+                        tanggal,
+                        line_code,
+                        shift,
+                        buyer_style,
+                        daily_plan,
+                        work_plan,
+                        working_min,
+                        start_time,
+                        updated_at
                     )
-                else:
-                    cur.execute(
-                        """
-                        INSERT INTO d2_hourly_outputs
-                            (schedule_id, jam_ke, work_plan, actual_pcs, updated_at)
-                        VALUES
-                            (%(schedule_id)s, %(jam_ke)s, %(work_plan)s, %(actual_pcs)s, %(updated_at)s)
-                        ON DUPLICATE KEY UPDATE
-                            work_plan = VALUES(work_plan),
-                            actual_pcs = VALUES(actual_pcs),
-                            updated_at = VALUES(updated_at)
-                        """,
-                        payload_hourly,
+                    VALUES
+                    (
+                        %(tanggal)s,
+                        %(line_code)s,
+                        %(shift)s,
+                        %(buyer_style)s,
+                        %(daily_plan)s,
+                        %(work_plan)s,
+                        %(working_min)s,
+                        %(start_time)s,
+                        %(updated_at)s
                     )
-            conn.commit()
-            return True
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+                    ON CONFLICT (tanggal, line_code, shift)
+                    DO UPDATE SET
+                        buyer_style = EXCLUDED.buyer_style,
+                        daily_plan = EXCLUDED.daily_plan,
+                        work_plan = EXCLUDED.work_plan,
+                        working_min = EXCLUDED.working_min,
+                        start_time = EXCLUDED.start_time,
+                        updated_at = EXCLUDED.updated_at
+                    RETURNING id
+                    """,
+                    schedule_data
+                )
+
+                row = cur.fetchone()
+                schedule_id = get_row_id(row, cur.description)
+
+            else:
+
+                cur.execute(
+                    """
+                    INSERT INTO d2_line_schedules
+                    (
+                        tanggal,
+                        line_code,
+                        shift,
+                        buyer_style,
+                        daily_plan,
+                        work_plan,
+                        working_min,
+                        start_time,
+                        updated_at
+                    )
+                    VALUES
+                    (
+                        %(tanggal)s,
+                        %(line_code)s,
+                        %(shift)s,
+                        %(buyer_style)s,
+                        %(daily_plan)s,
+                        %(work_plan)s,
+                        %(working_min)s,
+                        %(start_time)s,
+                        %(updated_at)s
+                    )
+                    ON DUPLICATE KEY UPDATE
+                        id = LAST_INSERT_ID(id),
+                        buyer_style = VALUES(buyer_style),
+                        daily_plan = VALUES(daily_plan),
+                        work_plan = VALUES(work_plan),
+                        working_min = VALUES(working_min),
+                        start_time = VALUES(start_time),
+                        updated_at = VALUES(updated_at)
+                    """,
+                    schedule_data
+                )
+
+                schedule_id = cur.lastrowid
+
+            # ======================================
+            # 6. AMBIL ULANG SCHEDULE ID JIKA KOSONG
+            # ======================================
+            if not schedule_id:
+
+                cur.execute(
+                    """
+                    SELECT id
+                    FROM d2_line_schedules
+                    WHERE tanggal = %s
+                      AND line_code = %s
+                      AND shift = %s
+                    LIMIT 1
+                    """,
+                    (
+                        schedule_data["tanggal"],
+                        schedule_data["line_code"],
+                        schedule_data["shift"]
+                    )
+                )
+
+                row = cur.fetchone()
+                schedule_id = get_row_id(row, cur.description)
+
+            if not schedule_id:
+                raise RuntimeError(
+                    "Gagal mendapatkan schedule_id dari d2_line_schedules."
+                )
+
+            # ==========================================
+            # 7. SIMPAN / UPDATE HOURLY OUTPUT
+            # ==========================================
+            payload_hourly = {
+                "schedule_id": schedule_id,
+                "jam_ke": hourly_data["jam_ke"],
+                "work_plan": hourly_data["work_plan"],
+                "actual_pcs": hourly_data["actual_pcs"],
+                "updated_at": hourly_data["updated_at"],
+            }
+
+            if USE_POSTGRES:
+
+                cur.execute(
+                    """
+                    INSERT INTO d2_hourly_outputs
+                    (
+                        schedule_id,
+                        jam_ke,
+                        work_plan,
+                        actual_pcs,
+                        updated_at
+                    )
+                    VALUES
+                    (
+                        %(schedule_id)s,
+                        %(jam_ke)s,
+                        %(work_plan)s,
+                        %(actual_pcs)s,
+                        %(updated_at)s
+                    )
+                    ON CONFLICT (schedule_id, jam_ke)
+                    DO UPDATE SET
+                        work_plan = EXCLUDED.work_plan,
+                        actual_pcs = EXCLUDED.actual_pcs,
+                        updated_at = EXCLUDED.updated_at
+                    """,
+                    payload_hourly
+                )
+
+            else:
+
+                cur.execute(
+                    """
+                    INSERT INTO d2_hourly_outputs
+                    (
+                        schedule_id,
+                        jam_ke,
+                        work_plan,
+                        actual_pcs,
+                        updated_at
+                    )
+                    VALUES
+                    (
+                        %(schedule_id)s,
+                        %(jam_ke)s,
+                        %(work_plan)s,
+                        %(actual_pcs)s,
+                        %(updated_at)s
+                    )
+                    ON DUPLICATE KEY UPDATE
+                        work_plan = VALUES(work_plan),
+                        actual_pcs = VALUES(actual_pcs),
+                        updated_at = VALUES(updated_at)
+                    """,
+                    payload_hourly
+                )
+
+        # ==========================================
+        # 8. COMMIT TRANSAKSI
+        # ==========================================
+        conn.commit()
+
+        app.logger.info(
+            "DB pulse berhasil disimpan: tanggal=%s, line=%s, shift=%s, jam=%s, plan=%s, actual=%s",
+            schedule_data["tanggal"],
+            schedule_data["line_code"],
+            schedule_data["shift"],
+            hourly_data["jam_ke"],
+            hourly_data["work_plan"],
+            hourly_data["actual_pcs"]
+        )
+
+        return True
+
     except Exception as exc:
-        app.logger.warning("DB save pulse failed: %s", exc)
+
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+
+        app.logger.exception(
+            "DB save pulse failed: %s",
+            exc
+        )
+
         return False
 
+    finally:
+
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 def get_pulse_data(tanggal: str | None = None) -> dict:
     target_date = _normalize_date(tanggal)
@@ -1660,29 +1981,123 @@ IMPORTED_PERF_PATH = (
 )
 
 
+
 def _load_imported_perf_by_date(tanggal: str) -> list[dict]:
-    tgl = _normalize_date(tanggal)
-    if not IMPORTED_PERF_PATH.exists():
-        return []
+    """
+    Mengambil data hasil upload Excel dari database.
+
+    Mendukung:
+    - MySQL
+    - PostgreSQL / Supabase
+
+    Data:
+    - PLAN
+    - ACTUAL
+    - LOADING
+    - JAM
+    """
+
+    conn = None
+
     try:
-        data = json.loads(IMPORTED_PERF_PATH.read_text(encoding="utf-8"))
-        rows = data.get(tgl, []) if isinstance(data, dict) else []
-        return rows if isinstance(rows, list) else []
+        tgl = _normalize_date(tanggal)
+
+        if not tgl:
+            return []
+
+        conn = get_db_conn()
+
+        with conn.cursor() as cur:
+
+            cur.execute(
+                """
+                SELECT
+                    tanggal,
+                    jenis,
+                    line_code,
+                    chief,
+                    nilai,
+                    keterangan,
+                    data_by,
+                    updated_at
+                FROM d2_imported_performance
+                WHERE tanggal = %s
+                ORDER BY line_code, jenis
+                """,
+                (tgl,)
+            )
+
+            rows = cur.fetchall()
+
+            if not rows:
+                return []
+
+            # ==========================================
+            # KONVERSI HASIL QUERY MENJADI DICTIONARY
+            # ==========================================
+            result = []
+
+            for row in rows:
+
+                if isinstance(row, dict):
+                    item = dict(row)
+
+                else:
+                    columns = [
+                        column[0]
+                        for column in cur.description
+                    ]
+
+                    item = dict(zip(columns, row))
+
+                # ======================================
+                # NORMALISASI FORMAT DATA
+                # ======================================
+                result.append({
+                    "tanggal": str(item.get("tanggal") or tgl)[:10],
+                    "jenis": str(item.get("jenis") or "").strip().upper(),
+                    "line": str(item.get("line_code") or "").strip(),
+                    "line_code": str(item.get("line_code") or "").strip(),
+                    "chief": item.get("chief") or "",
+                    "nilai": _num(item.get("nilai"), 0),
+                    "keterangan": item.get("keterangan") or "",
+                    "by": item.get("data_by") or "",
+                    "updated_at": item.get("updated_at") or "",
+                })
+
+            return result
+
     except Exception:
+        app.logger.exception(
+            "Gagal mengambil imported performance tanggal %s",
+            tanggal
+        )
         return []
 
-
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 @app.route("/input-harian", methods=["GET", "POST"])
 @role_required("admin", "supervisor")
 def input_harian():
+    data = load_excel_dashboard()
 
     allowed_jenis = {"ACTUAL", "LOADING", "JAM", "PLAN"}
-
     skip_keywords = (
-        "TOTAL", "SUBTOTAL", "GRAND", "MTD",
-        "REKAP", "SUMMARY", "RATA", "AVG",
-        "AVERAGE", "JUMLAH",
+        "TOTAL",
+        "SUBTOTAL",
+        "GRAND",
+        "MTD",
+        "REKAP",
+        "SUMMARY",
+        "RATA",
+        "AVG",
+        "AVERAGE",
+        "JUMLAH",
     )
 
     def parse_number(value):
@@ -1699,7 +2114,6 @@ def input_harian():
                 text = text.replace(".", "").replace(",", ".")
             else:
                 text = text.replace(",", "")
-
         elif "," in text:
             text = text.replace(",", ".")
 
@@ -1709,7 +2123,6 @@ def input_harian():
             return None
 
     def parse_performance_excel(workbook):
-
         sheet_mapping = {
             "INPUT_ACTUAL": "ACTUAL",
             "INPUT_LOADING": "LOADING",
@@ -1731,7 +2144,6 @@ def input_harian():
             )
 
         for sheet_name, jenis in sheet_mapping.items():
-
             ws = workbook[sheet_name]
 
             if str(ws.cell(5, 2).value or "").strip().upper() != "TANGGAL":
@@ -1739,10 +2151,11 @@ def input_harian():
                     f"Header tanggal pada sheet {sheet_name} tidak sesuai."
                 )
 
+            # E sampai U = 17 kolom Line.
+            # V adalah LINE TERINPUT, tidak boleh diimpor.
             line_columns = {}
 
             for col in range(5, 22):
-
                 line_value = ws.cell(5, col).value
                 chief_value = ws.cell(4, col).value
 
@@ -1755,7 +2168,7 @@ def input_harian():
                 if not line or line.startswith("LINE "):
                     continue
 
-                if any(keyword in line for keyword in skip_keywords):
+                if any(k in line for k in skip_keywords):
                     continue
 
                 line_columns[col] = {
@@ -1769,18 +2182,13 @@ def input_harian():
                 )
 
             for row_idx in range(6, ws.max_row + 1):
-
                 tanggal_value = ws.cell(row_idx, 2).value
 
                 if tanggal_value is None:
                     continue
 
                 raw_tgl_str = str(tanggal_value).strip().upper()
-
-                if not raw_tgl_str:
-                    continue
-
-                if any(keyword in raw_tgl_str for keyword in skip_keywords):
+                if not raw_tgl_str or any(k in raw_tgl_str for k in skip_keywords):
                     continue
 
                 if hasattr(tanggal_value, "strftime"):
@@ -1792,9 +2200,9 @@ def input_harian():
                     continue
 
                 for col, line_info in line_columns.items():
-
                     raw_value = ws.cell(row_idx, col).value
 
+                    # Kosong tidak diimpor, tetapi angka 0 tetap diimpor.
                     if raw_value is None or str(raw_value).strip() == "":
                         continue
 
@@ -1803,8 +2211,7 @@ def input_harian():
                     if nilai is None:
                         raise ValueError(
                             f"Nilai tidak valid pada sheet {sheet_name}, "
-                            f"baris {row_idx}, "
-                            f"Line {line_info['line']}."
+                            f"baris {row_idx}, Line {line_info['line']}."
                         )
 
                     imported_rows.append({
@@ -1824,11 +2231,8 @@ def input_harian():
 
         return imported_rows
 
-    # ==================================================
-    # POST REQUEST
-    # ==================================================
     if request.method == "POST":
-
+        # Default replace_master agar upload Excel tidak menumpuk data lama/dummy
         mode = (
             request.form.get("mode") or "replace_master"
         ).strip().lower()
@@ -1841,66 +2245,50 @@ def input_harian():
             or request.files.get("file")
         )
 
-        # ==================================================
+        # ==========================================
         # UPLOAD EXCEL
-        # ==================================================
+        # ==========================================
         if excel_file and excel_file.filename:
-
             if not excel_file.filename.lower().endswith(".xlsx"):
                 flash("Format file harus .xlsx.", "error")
                 return redirect(url_for("input_harian"))
 
-            wb = None
-
             try:
-
                 wb = openpyxl.load_workbook(
                     excel_file.stream,
                     data_only=True,
                     read_only=True
                 )
 
-                normalized_items = parse_performance_excel(wb)
+                try:
+                    normalized_items = parse_performance_excel(wb)
+                finally:
+                    wb.close()
 
             except Exception as exc:
-
                 app.logger.exception(
                     "Gagal membaca Excel Sewing Performance"
                 )
-
-                flash(
-                    f"Gagal membaca Excel: {exc}",
-                    "error"
-                )
-
+                flash(f"Gagal membaca Excel: {exc}", "error")
                 return redirect(url_for("input_harian"))
 
-            finally:
-
-                if wb is not None:
-                    wb.close()
-
-            # ==================================================
-            # SINKRONISASI
-            # ==================================================
             try:
-
                 sync_imported_rows_to_performance(
                     normalized_items,
                     mode=mode
                 )
 
+                drafts = session.get("input_drafts", [])
+
                 if mode == "replace_master":
                     drafts = list(normalized_items)
                 else:
-                    drafts = list(session.get("input_drafts", []))
                     drafts.extend(normalized_items)
 
                 session["input_drafts"] = drafts[-200:]
                 session.modified = True
 
                 summary = {}
-
                 for item in normalized_items:
                     jenis = item["jenis"]
                     summary[jenis] = summary.get(jenis, 0) + 1
@@ -1911,14 +2299,16 @@ def input_harian():
                 )
 
                 flash(
-                    f"Berhasil membaca {len(normalized_items)} data "
-                    f"dari {excel_file.filename}. "
-                    f"Mode: {mode}. Rincian: {summary_text}.",
+                    f"Upload Excel berhasil! "
+                    f"{len(normalized_items)} data berhasil disimpan "
+                    f"ke database. Rincian: {summary_text}.",
                     "success"
                 )
 
-            except Exception as exc:
+                # LANGSUNG KEMBALI KE DASHBOARD
+                return redirect(url_for("dashboard"))
 
+            except Exception as exc:
                 app.logger.exception(
                     "Gagal sinkronisasi Excel ke database"
                 )
@@ -1928,11 +2318,12 @@ def input_harian():
                     "error"
                 )
 
-            return redirect(url_for("input_harian"))
+                # Jika gagal, tetap di halaman Input Harian
+                return redirect(url_for("input_harian"))
 
-        # ==================================================
+        # ==========================================
         # INPUT MANUAL
-        # ==================================================
+        # ==========================================
         tanggal = _normalize_date(request.form.get("tanggal"))
 
         jenis = (
@@ -1980,15 +2371,13 @@ def input_harian():
         }
 
         try:
-
             sync_imported_rows_to_performance(
                 [entry],
                 mode="merge"
             )
 
-            drafts = list(session.get("input_drafts", []))
+            drafts = session.get("input_drafts", [])
             drafts.append(entry)
-
             session["input_drafts"] = drafts[-200:]
             session.modified = True
 
@@ -1998,11 +2387,9 @@ def input_harian():
             )
 
         except Exception as exc:
-
             app.logger.exception(
                 "Gagal sinkronisasi input manual"
             )
-
             flash(
                 f"Gagal menyinkronkan input harian: {exc}",
                 "error"
@@ -2010,55 +2397,47 @@ def input_harian():
 
         return redirect(url_for("input_harian"))
 
-    # ==================================================
-    # GET REQUEST
-    # Dashboard hanya dibaca saat membuka halaman
-    # ==================================================
-    data = load_excel_dashboard()
-
     return render_template(
         "input_harian.html",
         drafts=session.get("input_drafts", []),
         lines=data.get("lines", [])
     )
 
-
 def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
     """
-    Sinkronisasi data Excel dan input manual.
+    Sinkronisasi hasil upload Excel ke d2_imported_performance.
 
-    Data:
-    1. Dinormalisasi satu kali.
-    2. Disimpan ke JSON.
-    3. Dikelompokkan berdasarkan tanggal dan Line.
-    4. PLAN dan ACTUAL disinkronkan ke Pulse DB.
-    5. Cache dashboard dibersihkan.
+    Optimasi:
+    - Normalisasi data satu kali.
+    - Tidak menulis JSON.
+    - Tidak memanggil _save_pulse_to_db() berulang kali.
+    - Menggunakan batch executemany().
+    - Satu koneksi dan satu transaksi database.
+    - Mendukung MySQL dan PostgreSQL / Supabase.
     """
 
     if not imported_items:
-        return
+        return 0
 
     if mode not in {"merge", "replace_master"}:
         mode = "replace_master"
 
     now_str = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
-    # ==================================================
-    # 1. NORMALISASI DATA
-    # ==================================================
-    normalized_items = []
+    # ==========================================
+    # 1. NORMALISASI DAN VALIDASI DATA
+    # ==========================================
+    normalized = {}
 
     for item in imported_items:
 
         tanggal = _normalize_date(item.get("tanggal"))
 
         line = str(
-            item.get("line") or ""
+            item.get("line") or item.get("line_code") or ""
         ).strip().upper()
 
-        chief = str(
-            item.get("chief") or ""
-        ).strip()
+        chief = str(item.get("chief") or "").strip()
 
         jenis = str(
             item.get("jenis") or "ACTUAL"
@@ -2082,241 +2461,195 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
                 f"Nilai tidak valid untuk Line {line}."
             )
 
-        normalized_items.append({
+        # Satu data untuk setiap tanggal + jenis + line.
+        # Jika ada duplikat, data terakhir yang digunakan.
+        key = (tanggal, jenis, line)
+
+        normalized[key] = {
             "tanggal": tanggal,
             "jenis": jenis,
-            "line": line,
+            "line_code": line,
             "chief": chief,
             "nilai": float(nilai),
-            "keterangan": str(
-                item.get("keterangan") or ""
-            ),
-            "by": item.get("by"),
+            "keterangan": str(item.get("keterangan") or ""),
+            "data_by": str(item.get("by") or ""),
+            "updated_at": now_str,
+        }
+
+    rows = list(normalized.values())
+
+    if not rows:
+        return 0
+
+    # ==========================================
+    # 2. SIAPKAN KONEKSI DATABASE
+    # ==========================================
+    conn = None
+
+    try:
+        conn = get_db_conn()
+
+        # Pasangan tanggal + jenis untuk replace_master.
+        date_types = sorted({
+            (row["tanggal"], row["jenis"])
+            for row in rows
         })
 
-    # ==================================================
-    # 2. LOAD JSON
-    # ==================================================
-    IMPORTED_PERF_PATH.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+        # ==========================================
+        # 3. SQL UPSERT
+        # ==========================================
+        if USE_POSTGRES:
 
-    store = {}
-
-    if mode == "merge" and IMPORTED_PERF_PATH.exists():
-
-        try:
-
-            loaded = json.loads(
-                IMPORTED_PERF_PATH.read_text(
-                    encoding="utf-8"
+            upsert_sql = """
+                INSERT INTO d2_imported_performance (
+                    tanggal,
+                    jenis,
+                    line_code,
+                    chief,
+                    nilai,
+                    keterangan,
+                    data_by,
+                    updated_at
                 )
-            )
-
-            if isinstance(loaded, dict):
-                store = loaded
-
-        except Exception:
-
-            app.logger.exception(
-                "Gagal membaca JSON imported performance"
-            )
-
-            store = {}
-
-    # ==================================================
-    # 3. INDEX DATA JSON AGAR TIDAK MENCARI BERULANG
-    # ==================================================
-    indexes = {}
-
-    for tanggal, rows in store.items():
-
-        if not isinstance(rows, list):
-            continue
-
-        indexes[tanggal] = {}
-
-        for index, old_item in enumerate(rows):
-
-            key = (
-                str(old_item.get("line") or "").strip().upper(),
-                str(old_item.get("jenis") or "").strip().upper()
-            )
-
-            indexes[tanggal][key] = index
-
-    # ==================================================
-    # 4. UPDATE JSON
-    # ==================================================
-    for item in normalized_items:
-
-        tanggal = item["tanggal"]
-
-        store.setdefault(tanggal, [])
-
-        indexes.setdefault(tanggal, {})
-
-        key = (
-            item["line"],
-            item["jenis"]
-        )
-
-        existing_index = indexes[tanggal].get(key)
-
-        if existing_index is not None:
-
-            store[tanggal][existing_index] = item
+                VALUES (
+                    %(tanggal)s,
+                    %(jenis)s,
+                    %(line_code)s,
+                    %(chief)s,
+                    %(nilai)s,
+                    %(keterangan)s,
+                    %(data_by)s,
+                    %(updated_at)s
+                )
+                ON CONFLICT (tanggal, jenis, line_code)
+                DO UPDATE SET
+                    chief = EXCLUDED.chief,
+                    nilai = EXCLUDED.nilai,
+                    keterangan = EXCLUDED.keterangan,
+                    data_by = EXCLUDED.data_by,
+                    updated_at = EXCLUDED.updated_at
+            """
 
         else:
 
-            store[tanggal].append(item)
+            upsert_sql = """
+                INSERT INTO d2_imported_performance (
+                    tanggal,
+                    jenis,
+                    line_code,
+                    chief,
+                    nilai,
+                    keterangan,
+                    data_by,
+                    updated_at
+                )
+                VALUES (
+                    %(tanggal)s,
+                    %(jenis)s,
+                    %(line_code)s,
+                    %(chief)s,
+                    %(nilai)s,
+                    %(keterangan)s,
+                    %(data_by)s,
+                    %(updated_at)s
+                )
+                ON DUPLICATE KEY UPDATE
+                    chief = VALUES(chief),
+                    nilai = VALUES(nilai),
+                    keterangan = VALUES(keterangan),
+                    data_by = VALUES(data_by),
+                    updated_at = VALUES(updated_at)
+            """
 
-            indexes[tanggal][key] = (
-                len(store[tanggal]) - 1
-            )
+        # ==========================================
+        # 4. SIMPAN DALAM SATU TRANSAKSI
+        # ==========================================
+        with conn.cursor() as cur:
 
-    # ==================================================
-    # 5. SIMPAN JSON
-    # ==================================================
-    IMPORTED_PERF_PATH.write_text(
-        json.dumps(
-            store,
-            ensure_ascii=False,
-            separators=(",", ":")
-        ),
-        encoding="utf-8"
-    )
+            # Mode replace_master:
+            # Menghapus data lama hanya untuk tanggal
+            # dan jenis yang terdapat dalam file upload.
+            if mode == "replace_master":
 
-    # ==================================================
-    # 6. GROUP DATA BERDASARKAN TANGGAL + LINE
-    # ==================================================
-    grouped = {}
+                if USE_POSTGRES:
+                    delete_sql = """
+                        DELETE FROM d2_imported_performance
+                        WHERE tanggal = %s
+                          AND jenis = %s
+                    """
+                else:
+                    delete_sql = """
+                        DELETE FROM d2_imported_performance
+                        WHERE tanggal = %s
+                          AND jenis = %s
+                    """
 
-    for item in normalized_items:
+                for tanggal, jenis in date_types:
+                    cur.execute(
+                        delete_sql,
+                        (tanggal, jenis)
+                    )
 
-        key = (
-            item["tanggal"],
-            item["line"]
+            # ======================================
+            # 5. BATCH INSERT
+            # ======================================
+            batch_size = 500
+
+            for start in range(0, len(rows), batch_size):
+
+                batch = rows[start:start + batch_size]
+
+                cur.executemany(
+                    upsert_sql,
+                    batch
+                )
+
+        # ==========================================
+        # 6. COMMIT
+        # ==========================================
+        conn.commit()
+
+        # ==========================================
+        # 7. BERSIHKAN CACHE
+        # ==========================================
+        for fn_name in (
+            "load_excel_dashboard",
+            "load_weekly_performance_payload",
+        ):
+            fn = globals().get(fn_name)
+
+            if fn and hasattr(fn, "cache_clear"):
+                fn.cache_clear()
+
+        app.logger.info(
+            "Performance sync berhasil: mode=%s, "
+            "total=%s baris, database=%s",
+            mode,
+            len(rows),
+            "PostgreSQL" if USE_POSTGRES else "MySQL",
         )
 
-        if key not in grouped:
+        return len(rows)
 
-            grouped[key] = {
-                "tanggal": item["tanggal"],
-                "line_code": item["line"],
-                "chief": item["chief"],
-                "plan": 0.0,
-                "actual": 0.0,
-                "loading": 0.0,
-                "jam": 0.0,
-                "has_plan": False,
-                "has_actual": False,
-            }
+    except Exception:
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
 
-        group = grouped[key]
-
-        if item["chief"]:
-            group["chief"] = item["chief"]
-
-        jenis = item["jenis"]
-        nilai = item["nilai"]
-
-        if jenis == "PLAN":
-
-            group["plan"] = nilai
-            group["has_plan"] = True
-
-        elif jenis == "ACTUAL":
-
-            group["actual"] = nilai
-            group["has_actual"] = True
-
-        elif jenis == "LOADING":
-
-            group["loading"] = nilai
-
-        elif jenis == "JAM":
-
-            group["jam"] = nilai
-
-    # ==================================================
-    # 7. SINKRONISASI PULSE DB
-    # ==================================================
-    synced_count = 0
-
-    for group in grouped.values():
-
-        if not group["has_plan"] and not group["has_actual"]:
-            continue
-
-        tanggal = group["tanggal"]
-        line_code = group["line_code"]
-
-        schedule = {
-            "tanggal": tanggal,
-            "line_code": line_code,
-            "shift": "MORNING",
-            "buyer_style": group["chief"],
-            "working_min": 480,
-            "start_time": "07:00",
-            "updated_at": now_str,
-        }
-
-        hourly_entry = {
-            "tanggal": tanggal,
-            "line_code": line_code,
-            "shift": "MORNING",
-            "jam_ke": 1,
-            "updated_at": now_str,
-        }
-
-        if group["has_plan"]:
-
-            schedule["daily_plan"] = group["plan"]
-            schedule["work_plan"] = group["plan"]
-
-            hourly_entry["work_plan"] = group["plan"]
-
-        if group["has_actual"]:
-
-            hourly_entry["actual_pcs"] = group["actual"]
-
-        _save_pulse_to_db(
-            schedule,
-            hourly_entry
+        app.logger.exception(
+            "Gagal sinkronisasi imported performance."
         )
 
-        synced_count += 1
+        raise
 
-    # ==================================================
-    # 8. CLEAR CACHE
-    # ==================================================
-    for fn_name in (
-        "load_excel_dashboard",
-        "load_weekly_performance_payload",
-    ):
-
-        fn = globals().get(fn_name)
-
-        if fn and hasattr(fn, "cache_clear"):
-
-            fn.cache_clear()
-
-    # ==================================================
-    # 9. LOG
-    # ==================================================
-    app.logger.info(
-        "Performance sync selesai | "
-        "Mode: %s | "
-        "Total data: %s | "
-        "Tanggal-Line: %s | "
-        "Pulse synced: %s",
-        mode,
-        len(normalized_items),
-        len(grouped),
-        synced_count,
-    )
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 @app.route("/kontak", methods=["GET", "POST"])
 def kontak():
@@ -2654,6 +2987,224 @@ def api_weekly_performance():
     resp = make_response(jsonify(payload))
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return resp
+
+
+def load_weekly_performance_payload(
+    month_label="December 2026",
+    department="Dress 2",
+    line_code="all",
+    view_mode="weekly"
+):
+    """
+    Membentuk payload untuk halaman Weekly Performance.
+
+    Sumber data:
+    - WEEKLY: data plan mingguan, start up, running, off.
+    - TREND: data plan dan actual harian.
+
+    Catatan:
+    Data yang tersedia dari load_excel_dashboard() belum
+    memiliki actual mingguan per department dan line.
+    """
+
+    # ==================================================
+    # 1. AMBIL DATA DASHBOARD
+    # ==================================================
+    dashboard = load_excel_dashboard() or {}
+
+    weekly_data = dashboard.get("weekly", []) or []
+    trend_data = dashboard.get("trend", []) or []
+    lines_data = dashboard.get("lines", []) or []
+    kpi_data = dashboard.get("kpi", {}) or {}
+
+    # ==================================================
+    # 2. NORMALISASI FILTER
+    # ==================================================
+    month_label = str(month_label or "December 2026").strip()
+    department = str(department or "Dress 2").strip()
+    line_code = str(line_code or "all").strip().lower()
+    view_mode = str(view_mode or "weekly").strip().lower()
+
+    if view_mode not in ("weekly", "daily"):
+        view_mode = "weekly"
+
+    # ==================================================
+    # 3. FILTER LINE
+    # ==================================================
+    if line_code != "all":
+        lines_data = [
+            item for item in lines_data
+            if str(item.get("line", "")).strip().lower() == line_code
+        ]
+
+    # ==================================================
+    # 4. NORMALISASI ANGKA
+    # ==================================================
+    def safe_number(value, default=0):
+        try:
+            if value is None or str(value).strip() == "":
+                return default
+
+            return float(value)
+
+        except (TypeError, ValueError, OverflowError):
+            return default
+
+    # ==================================================
+    # 5. SUSUN DATA WEEKLY
+    # ==================================================
+    weekly = []
+
+    total_plan = 0
+    total_start_up = 0
+    total_running = 0
+    total_off = 0
+
+    for item in weekly_data:
+        plan = safe_number(item.get("plan_week"))
+        start_up = safe_number(item.get("start_up"))
+        running = safe_number(item.get("running"))
+        off = safe_number(item.get("off"))
+
+        total_plan += plan
+        total_start_up += start_up
+        total_running += running
+        total_off += off
+
+        weekly.append({
+            "week": item.get("week", "-"),
+            "tgl_mulai": item.get("tgl_mulai", ""),
+            "tgl_akhir": item.get("tgl_akhir", ""),
+            "plan": plan,
+            "plan_week": plan,
+            "actual": 0,
+            "achievement": 0,
+            "variance": 0,
+            "start_up": start_up,
+            "running": running,
+            "off": off,
+        })
+
+    # ==================================================
+    # 6. SUSUN DATA TREND / DAILY
+    # ==================================================
+    daily = []
+
+    total_daily_plan = 0
+    total_daily_actual = 0
+
+    for item in trend_data:
+        plan = safe_number(item.get("plan"))
+        actual_value = item.get("actual")
+
+        actual = (
+            safe_number(actual_value)
+            if actual_value is not None
+            else None
+        )
+
+        total_daily_plan += plan
+
+        if actual is not None:
+            total_daily_actual += actual
+
+        daily.append({
+            "tgl": item.get("tgl", 0),
+            "plan": plan,
+            "actual": actual,
+            "variance": (
+                actual - plan
+                if actual is not None
+                else 0
+            ),
+            "achievement": (
+                actual / plan * 100
+                if actual is not None and plan > 0
+                else 0
+            ),
+        })
+
+    # ==================================================
+    # 7. HITUNG KPI
+    # ==================================================
+    if view_mode == "daily":
+        plan_total = total_daily_plan
+        actual_total = total_daily_actual
+    else:
+        plan_total = total_plan
+        actual_total = 0
+
+    variance_total = actual_total - plan_total
+
+    achievement_total = (
+        actual_total / plan_total * 100
+        if plan_total > 0
+        else 0
+    )
+
+    # ==================================================
+    # 8. SUSUN DATA GRAFIK
+    # ==================================================
+    chart_labels = []
+    chart_plan = []
+    chart_actual = []
+
+    if view_mode == "daily":
+        for item in daily:
+            chart_labels.append(str(item["tgl"]))
+            chart_plan.append(item["plan"])
+            chart_actual.append(item["actual"] or 0)
+
+    else:
+        for item in weekly:
+            chart_labels.append(str(item["week"]))
+            chart_plan.append(item["plan"])
+            chart_actual.append(item["actual"])
+
+    # ==================================================
+    # 9. HASIL AKHIR
+    # ==================================================
+    return {
+        "month": month_label,
+        "month_label": month_label,
+        "department": department,
+        "line": line_code,
+        "view": view_mode,
+        "view_mode": view_mode,
+
+        "kpi": {
+            "plan": plan_total,
+            "actual": actual_total,
+            "variance": variance_total,
+            "achievement": achievement_total,
+            "plan_total": plan_total,
+            "actual_total": actual_total,
+            "variance_total": variance_total,
+            "achievement_total": achievement_total,
+        },
+
+        "weekly": weekly,
+        "daily": daily,
+        "trend": daily,
+
+        "chart": {
+            "labels": chart_labels,
+            "plan": chart_plan,
+            "actual": chart_actual,
+        },
+
+        "lines": lines_data,
+
+        "summary": {
+            "total_week": len(weekly),
+            "total_day": len(daily),
+            "total_start_up": total_start_up,
+            "total_running": total_running,
+            "total_off": total_off,
+        },
+
+        "dashboard_kpi": kpi_data,
+    }
 
 
 @app.route("/api/live-pulse")

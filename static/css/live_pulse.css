@@ -649,3 +649,349 @@ main.d2-wrap .d2-ref-hero .d2-clock-zone,
     transition: none !important;
   }
 }
+
+
+/* =========================================
+   LIVE PULSE - GLOBAL LIGHT & DARK MODE
+   Mengikuti theme toggle dari base.html
+========================================= */
+
+/* LIGHT MODE */
+html[data-theme="light"] {
+    --d2-navy: #0d3b75;
+    --d2-navy-2: #15539c;
+    --d2-accent: #2563eb;
+    --d2-surface: #ffffff;
+    --d2-soft: #f8fafc;
+    --d2-text: #16263b;
+    --d2-muted: #64748b;
+    --d2-border: #d5e0ec;
+    --d2-shadow: 0 6px 18px rgba(13, 59, 117, 0.06);
+    --d2-shadow-hover: 0 12px 26px rgba(13, 59, 117, 0.11);
+
+    --d2-page-bg: #e8eff7;
+    --d2-card-bg: #ffffff;
+    --d2-input-bg: #ffffff;
+    --d2-table-bg: #f1f5f9;
+}
+
+/* DARK MODE */
+html[data-theme="dark"] {
+    --d2-navy: #93c5fd;
+    --d2-navy-2: #60a5fa;
+    --d2-accent: #3b82f6;
+    --d2-surface: #1e293b;
+    --d2-soft: #263449;
+    --d2-text: #e2e8f0;
+    --d2-muted: #a5b4c7;
+    --d2-border: #3b4d63;
+    --d2-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    --d2-shadow-hover: 0 12px 26px rgba(0, 0, 0, 0.28);
+
+    --d2-page-bg: #111827;
+    --d2-card-bg: #1e293b;
+    --d2-input-bg: #263449;
+    --d2-table-bg: #263449;
+}
+
+/* PAGE BACKGROUND */
+html[data-theme="dark"] .d2-wrap,
+html[data-theme="dark"] .d2-page,
+html[data-theme="dark"] .d2-ref-page {
+    background: var(--d2-page-bg) !important;
+    color: var(--d2-text) !important;
+}
+
+/* CARD */
+html[data-theme="dark"] .d2-card,
+html[data-theme="dark"] .d2-mini-kpi,
+html[data-theme="dark"] .d2-line-card,
+html[data-theme="dark"] .d2-priority-row,
+html[data-theme="dark"] .d2-rank-col {
+    background: var(--d2-card-bg) !important;
+    border-color: var(--d2-border) !important;
+    color: var(--d2-text) !important;
+}
+
+/* BUDGET */
+html[data-theme="dark"] .d2-budget-box {
+    background: linear-gradient(160deg, #1e293b, #263449) !important;
+    border-color: var(--d2-border) !important;
+}
+
+html[data-theme="dark"] .d2-budget-top span,
+html[data-theme="dark"] .d2-budget-box small,
+html[data-theme="dark"] .d2-line-sub,
+html[data-theme="dark"] .d2-line-top span,
+html[data-theme="dark"] .d2-mini-kpi span {
+    color: var(--d2-muted) !important;
+}
+
+/* HERO */
+html[data-theme="light"] main.d2-wrap .d2-hero.d2-ref-hero {
+    background:
+        linear-gradient(125deg, #ffffff 0%, #eaf2fc 55%, #dceafa 100%) !important;
+    border-color: #d5e3f2 !important;
+    box-shadow: 0 8px 24px rgba(13, 59, 117, 0.08) !important;
+}
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero h1 {
+    color: #123b69 !important;
+}
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .dash-eyebrow,
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .dash-sub {
+    color: #547493 !important;
+}
+
+html[data-theme="dark"] main.d2-wrap .d2-hero.d2-ref-hero {
+    background:
+        linear-gradient(125deg, #172b43 0%, #1e3858 55%, #24466d 100%) !important;
+    border-color: #365474 !important;
+}
+
+html[data-theme="dark"] main.d2-wrap .d2-ref-hero h1,
+html[data-theme="dark"] main.d2-wrap .d2-ref-hero .dash-eyebrow,
+html[data-theme="dark"] main.d2-wrap .d2-ref-hero .dash-sub {
+    color: #f1f5f9 !important;
+}
+
+/* CLOCK */
+html[data-theme="dark"] .d2-card-clock,
+html[data-theme="dark"] #pulseLastSync {
+    background: #263449 !important;
+    color: #bfdbfe !important;
+    border-color: var(--d2-border) !important;
+}
+
+/* TABLE */
+html[data-theme="dark"] table th {
+    background: var(--d2-table-bg) !important;
+    color: #bfdbfe !important;
+    border-color: var(--d2-border) !important;
+}
+
+html[data-theme="dark"] table td {
+    background: var(--d2-card-bg) !important;
+    color: var(--d2-text) !important;
+    border-color: var(--d2-border) !important;
+}
+
+/* INPUT */
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+    background: var(--d2-input-bg) !important;
+    color: var(--d2-text) !important;
+    border-color: var(--d2-border) !important;
+}
+
+/* BUTTON TOGGLE COLLAPSE */
+html[data-theme="dark"] .d2-card-toggle,
+html[data-theme="dark"] .d2-toggle-section-btn {
+    background: #263449 !important;
+    color: #bfdbfe !important;
+    border-color: var(--d2-border) !important;
+}
+
+html[data-theme="dark"] .d2-card-toggle:hover,
+html[data-theme="dark"] .d2-toggle-section-btn:hover {
+    background: #2563eb !important;
+    color: #ffffff !important;
+}
+
+/* PROGRESS */
+html[data-theme="dark"] .d2-progress,
+html[data-theme="dark"] .d2-budget-bar {
+    background: #334155 !important;
+}
+
+/* RANKING */
+html[data-theme="dark"] .d2-rank-col h3,
+html[data-theme="dark"] .d2-line-top strong,
+html[data-theme="dark"] .d2-budget-top strong,
+html[data-theme="dark"] .d2-mini-kpi strong,
+html[data-theme="dark"] .d2-line-num,
+html[data-theme="dark"] .d2-priority-row strong {
+    color: #e2e8f0 !important;
+}
+
+/* GENERAL TEXT */
+html[data-theme="dark"] .d2-card p,
+html[data-theme="dark"] .d2-card label,
+html[data-theme="dark"] .d2-card span,
+html[data-theme="dark"] .d2-card small {
+    color: var(--d2-muted);
+}
+
+/* TRANSITION */
+.d2-card,
+.d2-mini-kpi,
+.d2-line-card,
+.d2-budget-box,
+.d2-priority-row,
+.d2-rank-col,
+.d2-card-toggle,
+.d2-toggle-section-btn {
+    transition:
+        background 0.2s ease,
+        color 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+/* =========================================
+   FIX CLOCK - LIGHT MODE
+========================================= */
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .d2-clock-pill {
+    background: rgba(255, 255, 255, 0.9) !important;
+    border: 1px solid #c5d8ed !important;
+    box-shadow: 0 6px 18px rgba(13, 59, 117, 0.12) !important;
+}
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .d2-clock-digits {
+    color: #123b69 !important;
+}
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .d2-clock-zone {
+    color: #ffffff !important;
+    background: #164275 !important;
+}
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .d2-clock-dot {
+    background: #16a34a !important;
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.18) !important;
+}
+
+
+/* =====================================================
+   LIVE PULSE - ANIMATED PAGE BACKGROUND
+===================================================== */
+
+.d2-ref-wrap {
+    position: relative;
+    isolation: isolate;
+    background: transparent !important;
+}
+
+/* Background animasi seluruh halaman */
+.d2-ref-wrap::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+
+    background:
+        radial-gradient(circle at 15% 20%, rgba(59, 130, 246, .20), transparent 28%),
+        radial-gradient(circle at 85% 30%, rgba(14, 165, 233, .16), transparent 30%),
+        radial-gradient(circle at 50% 85%, rgba(37, 99, 235, .18), transparent 35%),
+        radial-gradient(2px 2px at 10% 15%, #60a5fa 98%, transparent),
+        radial-gradient(2px 2px at 25% 75%, #ffffff 98%, transparent),
+        radial-gradient(3px 3px at 45% 35%, #38bdf8 98%, transparent),
+        radial-gradient(2px 2px at 65% 65%, #ffffff 98%, transparent),
+        radial-gradient(2px 2px at 80% 20%, #60a5fa 98%, transparent),
+        radial-gradient(3px 3px at 92% 80%, #38bdf8 98%, transparent),
+        linear-gradient(135deg, #eaf3ff, #dceaff, #edf5ff);
+
+    background-size:
+        100% 100%,
+        100% 100%,
+        100% 100%,
+        180px 180px,
+        230px 230px,
+        260px 260px,
+        200px 200px,
+        240px 240px,
+        280px 280px,
+        100% 100%;
+
+    animation: livePageBackground 18s ease-in-out infinite alternate;
+}
+
+/* Gerakan cahaya background */
+@keyframes livePageBackground {
+    0% {
+        background-position:
+            0% 0%,
+            100% 0%,
+            50% 100%,
+            0 0,
+            0 0,
+            0 0,
+            0 0,
+            0 0,
+            0 0,
+            0 0;
+    }
+
+    100% {
+        background-position:
+            8% 12%,
+            92% 18%,
+            55% 90%,
+            40px 30px,
+            -30px 40px,
+            50px -30px,
+            -40px 20px,
+            30px 50px,
+            -50px -30px,
+            0 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .d2-ref-wrap::before {
+        animation: none;
+    }
+}
+
+/* =========================================
+   FIX SIDEBAR BURGER - LIGHT & DARK MODE
+========================================= */
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .d2-ref-burger,
+html:not([data-theme="dark"]) main.d2-wrap .d2-ref-hero .d2-ref-burger {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 42px !important;
+    height: 42px !important;
+    border-radius: 11px !important;
+    background: #0d3b75 !important;
+    border: 1px solid #0d3b75 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    font-size: 20px !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+    box-shadow: 0 4px 12px rgba(13, 59, 117, 0.22) !important;
+}
+
+html[data-theme="light"] main.d2-wrap .d2-ref-hero .d2-ref-burger:hover,
+html:not([data-theme="dark"]) main.d2-wrap .d2-ref-hero .d2-ref-burger:hover {
+    background: #15539c !important;
+    border-color: #15539c !important;
+}
+
+html[data-theme="dark"] main.d2-wrap .d2-ref-hero .d2-ref-burger {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 42px !important;
+    height: 42px !important;
+    border-radius: 11px !important;
+    background: rgba(255, 255, 255, 0.16) !important;
+    border: 1px solid rgba(255, 255, 255, 0.28) !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    font-size: 20px !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+}

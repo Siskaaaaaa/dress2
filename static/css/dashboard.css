@@ -712,3 +712,748 @@
   .d2-ref-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .d2-ref-hero { flex-direction: column !important; align-items: flex-start !important; }
 }
+
+
+/* THEME TOGGLE BUTTON FIX */
+
+.d2-theme-control {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    width: 100% !important;
+}
+
+#themeToggle {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex-shrink: 0 !important;
+    width: 46px !important;
+    min-width: 46px !important;
+    height: 26px !important;
+    padding: 3px !important;
+    border: 1px solid rgba(255,255,255,.35) !important;
+    border-radius: 20px !important;
+    background: #64748b !important;
+    cursor: pointer !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+
+#themeToggle .theme-toggle-circle {
+    display: block !important;
+    width: 18px !important;
+    height: 18px !important;
+    border-radius: 50% !important;
+    background: #ffffff !important;
+    transition: transform .25s ease !important;
+}
+
+html[data-theme="dark"] #themeToggle {
+    background: #2563eb !important;
+}
+
+html[data-theme="dark"] #themeToggle .theme-toggle-circle {
+    transform: translateX(19px) !important;
+}
+
+/* =========================================================
+   DRESS II DASHBOARD - FINAL LIGHT & DARK THEME
+   Tambahkan di bagian PALING BAWAH dashboard.css
+========================================================= */
+
+/* =========================
+   1. THEME VARIABLES
+========================= */
+
+html[data-theme="light"] {
+    color-scheme: light;
+
+    --d2-bg-main: #e8eff7;
+    --d2-bg-card: #ffffff;
+    --d2-bg-input: #ffffff;
+    --d2-bg-table-head: #eff6ff;
+    --d2-bg-hover: #f1f5f9;
+
+    --d2-text-main: #16263b;
+    --d2-text-heading: #0d3b75;
+    --d2-text-muted: #64748b;
+
+    --d2-border: #d5e0ec;
+    --d2-table-border: #e2e8f0;
+}
+
+html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --d2-bg-main: #111827;
+    --d2-bg-card: #1e293b;
+    --d2-bg-input: #263449;
+    --d2-bg-table-head: #263449;
+    --d2-bg-hover: #334155;
+
+    --d2-text-main: #f1f5f9;
+    --d2-text-heading: #bfdbfe;
+    --d2-text-muted: #a8b5c7;
+
+    --d2-border: #3b4b61;
+    --d2-table-border: #3b4b61;
+}
+
+/* =========================
+   2. LIGHT MODE
+   Memastikan desain awal tetap terjaga
+========================= */
+
+html[data-theme="light"] .d2-ref-page {
+    background: var(--d2-bg-main) !important;
+    color: var(--d2-text-main) !important;
+}
+
+html[data-theme="light"] .d2-ref-main {
+    background: var(--d2-bg-main) !important;
+    color: var(--d2-text-main) !important;
+}
+
+/* =========================
+   3. DARK MODE BACKGROUND
+========================= */
+
+html[data-theme="dark"] body,
+html[data-theme="dark"] .d2-ref-page {
+    background: var(--d2-bg-main) !important;
+    color: var(--d2-text-main) !important;
+}
+
+html[data-theme="dark"] .d2-ref-shell,
+html[data-theme="dark"] .d2-ref-main,
+html[data-theme="dark"] .d2-ref-wrap {
+    background: var(--d2-bg-main) !important;
+    color: var(--d2-text-main) !important;
+}
+
+/* =========================
+   4. SIDEBAR
+   Tetap mempertahankan warna navy
+========================= */
+
+html[data-theme="dark"] .d2-ref-sidebar {
+    background: linear-gradient(
+        180deg,
+        #062a54 0%,
+        #051e3d 62%,
+        #04162e 100%
+    ) !important;
+
+    color: #ffffff !important;
+}
+
+html[data-theme="light"] .d2-ref-brand strong,
+html[data-theme="light"] .d2-ref-brand span,
+html[data-theme="light"] .d2-ref-link,
+html[data-theme="light"] .d2-ref-motto {
+    color: #16365c !important;
+}
+
+html[data-theme="dark"] .d2-theme-control {
+    background: rgba(255,255,255,0.06) !important;
+    border-color: rgba(255,255,255,0.18) !important;
+}
+
+html[data-theme="dark"] .d2-theme-info strong {
+    color: #ffffff !important;
+}
+
+html[data-theme="dark"] .d2-theme-info small {
+    color: #cbd5e1 !important;
+}
+
+/* =========================
+   5. HERO BANNER
+   Tetap biru
+========================= */
+
+html[data-theme="dark"] .d2-ref-hero {
+    background:
+        linear-gradient(
+            90deg,
+            #0d3b75 0%,
+            #1c5394 38%,
+            #346fb2 76%,
+            #4c84c4 100%
+        ) !important;
+
+    color: #ffffff !important;
+}
+
+html[data-theme="dark"] .d2-ref-hero h1,
+html[data-theme="dark"] .d2-ref-hero p,
+html[data-theme="dark"] .d2-ref-hero span,
+html[data-theme="dark"] .d2-ref-hero .dash-eyebrow {
+    color: #ffffff !important;
+}
+
+/* =========================
+   6. KPI CARDS
+========================= */
+
+html[data-theme="dark"] .d2-ref-kpi {
+    background: var(--d2-bg-card) !important;
+    color: var(--d2-text-main) !important;
+    border-color: var(--d2-border) !important;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.20) !important;
+}
+
+html[data-theme="dark"] .d2-ref-kpi strong {
+    color: #f8fafc !important;
+}
+
+html[data-theme="dark"] .d2-ref-kpi span {
+    color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .d2-ref-kpi small {
+    color: #bfdbfe !important;
+}
+
+html[data-theme="dark"] .d2-ref-kpi small.muted-txt {
+    color: #94a3b8 !important;
+}
+
+/* KPI ICONS */
+
+html[data-theme="dark"] .d2-ref-kpi .ico {
+    background: #263d5b !important;
+    color: #93c5fd !important;
+}
+
+/* =========================
+   7. DASHBOARD CARDS
+========================= */
+
+html[data-theme="dark"] .d2-ref-card {
+    background: var(--d2-bg-card) !important;
+    color: var(--d2-text-main) !important;
+    border-color: var(--d2-border) !important;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.20) !important;
+}
+
+html[data-theme="dark"] .d2-ref-card-head h2,
+html[data-theme="dark"] .d2-ref-matrix-bar h2 {
+    color: var(--d2-text-heading) !important;
+}
+
+html[data-theme="dark"] .d2-ref-mini-leg,
+html[data-theme="dark"] .d2-ref-donut-center span,
+html[data-theme="dark"] .d2-ref-ring-wrap small {
+    color: var(--d2-text-muted) !important;
+}
+
+/* Teks di dalam card */
+
+html[data-theme="dark"] .d2-ref-card p,
+html[data-theme="dark"] .d2-ref-card span,
+html[data-theme="dark"] .d2-ref-card label,
+html[data-theme="dark"] .d2-ref-card li,
+html[data-theme="dark"] .d2-ref-card strong {
+    color: var(--d2-text-main);
+}
+
+/* =========================
+   8. TABLE
+========================= */
+
+html[data-theme="dark"] .d2-ref-table-wrap {
+    background: var(--d2-bg-card) !important;
+    border-color: var(--d2-table-border) !important;
+}
+
+html[data-theme="dark"] .d2-ref-table {
+    background: var(--d2-bg-card) !important;
+    color: var(--d2-text-main) !important;
+}
+
+html[data-theme="dark"] .d2-ref-table th {
+    background: var(--d2-bg-table-head) !important;
+    color: #bfdbfe !important;
+    border-color: var(--d2-table-border) !important;
+}
+
+html[data-theme="dark"] .d2-ref-table td {
+    background: var(--d2-bg-card) !important;
+    color: var(--d2-text-main) !important;
+    border-color: var(--d2-table-border) !important;
+}
+
+html[data-theme="dark"] .d2-ref-table tbody tr:hover td {
+    background: var(--d2-bg-hover) !important;
+}
+
+/* =========================
+   9. INPUT & FILTER
+========================= */
+
+html[data-theme="dark"] .d2-ref-controls input,
+html[data-theme="dark"] .d2-ref-controls select,
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+    background: var(--d2-bg-input) !important;
+    color: var(--d2-text-main) !important;
+    border-color: var(--d2-border) !important;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+    color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] select option {
+    background: var(--d2-bg-input) !important;
+    color: var(--d2-text-main) !important;
+}
+
+/* =========================
+   10. FLASH MESSAGE
+========================= */
+
+html[data-theme="dark"] .flash {
+    background: var(--d2-bg-card) !important;
+    color: var(--d2-text-main) !important;
+    border-color: var(--d2-border) !important;
+    border-left-color: #60a5fa !important;
+}
+
+/* =========================
+   11. STATUS TAG
+========================= */
+
+html[data-theme="dark"] .tag.ok,
+html[data-theme="dark"] .st.ok {
+    background: #14532d !important;
+    color: #bbf7d0 !important;
+}
+
+html[data-theme="dark"] .tag.warn,
+html[data-theme="dark"] .st.warn {
+    background: #713f12 !important;
+    color: #fde68a !important;
+}
+
+html[data-theme="dark"] .tag.off {
+    background: #334155 !important;
+    color: #cbd5e1 !important;
+}
+
+/* =========================
+   12. HEATMAP
+========================= */
+
+html[data-theme="dark"] .hm-blue {
+    background: #1e3a5f !important;
+    color: #bfdbfe !important;
+}
+
+html[data-theme="dark"] .hm-green {
+    background: #14532d !important;
+    color: #bbf7d0 !important;
+}
+
+html[data-theme="dark"] .hm-yellow {
+    background: #713f12 !important;
+    color: #fde68a !important;
+}
+
+html[data-theme="dark"] .hm-amber {
+    background: #92400e !important;
+    color: #fef3c7 !important;
+}
+
+html[data-theme="dark"] .hm-red {
+    background: #991b1b !important;
+    color: #fee2e2 !important;
+}
+
+/* =========================
+   13. RANKING & PROGRESS
+========================= */
+
+html[data-theme="dark"] .rk {
+    color: var(--d2-text-main) !important;
+}
+
+html[data-theme="dark"] .rk i {
+    background: #334155 !important;
+}
+
+html[data-theme="dark"] .d2-ref-ring {
+    color: #bfdbfe !important;
+    border-color: #60a5fa !important;
+}
+
+/* =========================
+   14. ALERT
+========================= */
+
+html[data-theme="dark"] .al.warn,
+html[data-theme="dark"] .al.info {
+    background: #263449 !important;
+    color: var(--d2-text-main) !important;
+}
+
+html[data-theme="dark"] .al p {
+    color: var(--d2-text-main) !important;
+}
+
+/* =========================
+   15. FLOATING MENU
+========================= */
+
+html[data-theme="dark"] .fab-label,
+html[data-theme="dark"] .fab-mini {
+    background: #263449 !important;
+    color: #bfdbfe !important;
+    border-color: var(--d2-border) !important;
+}
+
+/* =========================
+   16. GENERAL TEXT
+========================= */
+
+html[data-theme="dark"] .d2-ref-main {
+    color: var(--d2-text-main) !important;
+}
+
+html[data-theme="dark"] .d2-ref-main h1:not(.d2-ref-hero h1),
+html[data-theme="dark"] .d2-ref-main h2,
+html[data-theme="dark"] .d2-ref-main h3,
+html[data-theme="dark"] .d2-ref-main h4,
+html[data-theme="dark"] .d2-ref-main p,
+html[data-theme="dark"] .d2-ref-main label,
+html[data-theme="dark"] .d2-ref-main td,
+html[data-theme="dark"] .d2-ref-main li {
+    color: var(--d2-text-main);
+}
+
+/* =========================
+   17. TRANSITION
+========================= */
+
+.d2-ref-page,
+.d2-ref-main,
+.d2-ref-card,
+.d2-ref-kpi,
+.d2-ref-table,
+.d2-ref-table th,
+.d2-ref-table td,
+.d2-ref-controls input,
+.d2-ref-controls select,
+.d2-theme-control {
+    transition:
+        background-color .25s ease,
+        color .25s ease,
+        border-color .25s ease;
+}
+
+
+/* =====================================================
+   DRESS II - PREMIUM APPEARANCE TOGGLE
+===================================================== */
+
+/* Container */
+.d2-theme-control {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    width: 100% !important;
+    padding: 12px 13px !important;
+    margin-top: 14px !important;
+    border: 1px solid rgba(255,255,255,0.12) !important;
+    border-radius: 10px !important;
+    background: rgba(255,255,255,0.07) !important;
+    box-sizing: border-box !important;
+}
+
+/* Appearance information */
+.d2-theme-info {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    min-width: 0 !important;
+}
+
+.d2-theme-icon {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 28px !important;
+    height: 28px !important;
+    flex-shrink: 0 !important;
+    border-radius: 8px !important;
+    background: rgba(255,255,255,0.12) !important;
+    color: #bfdbfe !important;
+    font-size: 16px !important;
+}
+
+.d2-theme-info div {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 3px !important;
+}
+
+.d2-theme-info strong {
+    color: #ffffff !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+}
+
+.d2-theme-info small {
+    color: #b8c9df !important;
+    font-size: 10px !important;
+    line-height: 1.3 !important;
+}
+
+/* Toggle switch */
+.d2-theme-switch {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex: 0 0 42px !important;
+    width: 42px !important;
+    min-width: 42px !important;
+    height: 23px !important;
+    min-height: 23px !important;
+    padding: 3px !important;
+    margin: 0 !important;
+    border: 1px solid rgba(255,255,255,0.22) !important;
+    border-radius: 20px !important;
+    background: #64748b !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    transition: background .2s ease, border-color .2s ease !important;
+}
+
+/* Toggle circle */
+.d2-theme-switch-thumb {
+    display: block !important;
+    width: 15px !important;
+    height: 15px !important;
+    flex: 0 0 15px !important;
+    border-radius: 50% !important;
+    background: #ffffff !important;
+    box-shadow: 0 1px 3px rgba(0,0,0,.22) !important;
+    transform: translateX(0) !important;
+    transition: transform .2s ease !important;
+}
+
+/* Dark mode active */
+html[data-theme="dark"] .d2-theme-switch {
+    justify-content: flex-start !important;
+    background: #3b82f6 !important;
+    border-color: #60a5fa !important;
+}
+
+html[data-theme="dark"] .d2-theme-switch-thumb {
+    transform: translateX(19px) !important;
+}
+
+/* Hover */
+.d2-theme-switch:hover {
+    filter: brightness(1.12);
+}
+
+/* Keyboard focus */
+.d2-theme-switch:focus-visible {
+    outline: 2px solid #93c5fd !important;
+    outline-offset: 3px !important;
+}
+
+/* ==========================================
+   PREMIUM LIGHT SIDEBAR
+========================================== */
+
+html[data-theme="light"] .d2-ref-sidebar {
+    background: linear-gradient(
+        180deg,
+        #edf4fc 0%,
+        #e5eef9 100%
+    ) !important;
+
+    border-right: 1px solid #d5e2f0 !important;
+    color: #173e68 !important;
+}
+
+/* BRAND */
+html[data-theme="light"] .d2-ref-brand strong {
+    color: #123b69 !important;
+}
+
+html[data-theme="light"] .d2-ref-brand span {
+    color: #66809e !important;
+}
+
+html[data-theme="light"] .d2-ref-hanger-svg {
+    color: #1d5b9e !important;
+}
+
+/* NAVIGATION */
+html[data-theme="light"] .d2-ref-link {
+    color: #526d8c !important;
+    border-color: transparent !important;
+}
+
+html[data-theme="light"] .d2-ref-link:hover {
+    background: #dce9f8 !important;
+    color: #174f8c !important;
+}
+
+html[data-theme="light"] .d2-ref-link.is-active {
+    background: #d3e5fa !important;
+    color: #12477f !important;
+    font-weight: 700 !important;
+    border-color: #c0d9f4 !important;
+}
+
+/* COLLAPSE BUTTON */
+html[data-theme="light"] .d2-ref-side-close {
+    background: #dce9f7 !important;
+    color: #174f8c !important;
+    border-color: #cbdced !important;
+}
+
+/* THEME CONTROL */
+html[data-theme="light"] .d2-theme-control {
+    background: #dce9f7 !important;
+    border: 1px solid #cbdced !important;
+}
+
+html[data-theme="light"] .d2-theme-icon {
+    background: #cbdff5 !important;
+    color: #1d5b9e !important;
+}
+
+html[data-theme="light"] .d2-theme-info strong {
+    color: #173e68 !important;
+}
+
+html[data-theme="light"] .d2-theme-info small {
+    color: #647d9a !important;
+}
+
+/* FOOTER */
+html[data-theme="light"] .d2-ref-motto {
+    color: #456789 !important;
+}
+
+html[data-theme="light"] .d2-ref-wave {
+    opacity: .65;
+}
+
+/* ==========================================
+   DAILY OUTPUT PERFORMANCE - THEME
+========================================== */
+
+/* LIGHT MODE */
+html[data-theme="light"] .d2-ref-hero {
+    background: linear-gradient(
+        110deg,
+        #ffffff 0%,
+        #eaf2fc 55%,
+        #dceafa 100%
+    ) !important;
+
+    border: 1px solid #d5e3f2 !important;
+    color: #16365c !important;
+    box-shadow: 0 4px 14px rgba(30, 64, 110, 0.07) !important;
+}
+
+html[data-theme="light"] .d2-ref-hero h1 {
+    color: #123b69 !important;
+}
+
+html[data-theme="light"] .d2-ref-hero .dash-eyebrow {
+    color: #547493 !important;
+}
+
+html[data-theme="light"] .d2-ref-hero .d2-clock-pill {
+    background: rgba(255,255,255,0.75) !important;
+    border-color: #cbdced !important;
+    color: #173e68 !important;
+}
+
+/* DARK MODE */
+html[data-theme="dark"] .d2-ref-hero {
+    background: linear-gradient(
+        110deg,
+        #172b43 0%,
+        #1e3858 55%,
+        #24466d 100%
+    ) !important;
+
+    border: 1px solid #365474 !important;
+    color: #f1f5f9 !important;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.20) !important;
+}
+
+html[data-theme="dark"] .d2-ref-hero h1,
+html[data-theme="dark"] .d2-ref-hero .dash-eyebrow {
+    color: #ffffff !important;
+}
+
+html[data-theme="dark"] .d2-ref-hero .d2-clock-pill {
+    background: rgba(255,255,255,0.08) !important;
+    border-color: rgba(255,255,255,0.18) !important;
+    color: #ffffff !important;
+}
+
+.d2-ref-burger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid rgba(13, 59, 117, 0.22);
+    background: #0d3b75;
+    color: #ffffff;
+    font-size: 1.2rem;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.d2-ref-burger:hover {
+    background: #1c5394;
+}
+
+html[data-theme="dark"] .d2-ref-burger {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.25);
+    color: #ffffff;
+}
+
+html:not([data-theme="dark"]) .d2-ref-shell .d2-ref-hero .d2-ref-burger,
+html[data-theme="light"] .d2-ref-shell .d2-ref-hero .d2-ref-burger {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 10px !important;
+    background: #0d3b75 !important;
+    border: 1px solid #0d3b75 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    font-size: 20px !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+}
