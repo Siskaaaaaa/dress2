@@ -2573,17 +2573,16 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
 
                 if USE_POSTGRES:
                     delete_sql = """
-                        DELETE FROM d2_imported_performance
+                        DELETE FROM public.d2_imported_performance
                         WHERE tanggal = %s
-                          AND jenis = %s
+                        AND jenis = %s
                     """
                 else:
                     delete_sql = """
                         DELETE FROM d2_imported_performance
                         WHERE tanggal = %s
-                          AND jenis = %s
+                        AND jenis = %s
                     """
-
                 for tanggal, jenis in date_types:
                     cur.execute(
                         delete_sql,
