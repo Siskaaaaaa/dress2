@@ -2489,7 +2489,32 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
     try:
         conn = get_db_conn()
 
-        # Pasangan tanggal + jenis untuk replace_master.
+        # ==========================================
+        # 2A. DIAGNOSIS KONEKSI DATABASE
+        # ==========================================
+        if USE_POSTGRES:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT
+                        current_database() AS database_name,
+                        current_schema() AS schema_name,
+                        current_user AS database_user,
+                        current_setting('search_path') AS search_path,
+                        to_regclass(
+                            'public.d2_imported_performance'
+                        ) AS imported_table
+                """)
+
+                db_info = cur.fetchone()
+
+                app.logger.warning(
+                    "DATABASE DIAGNOSIS: %s",
+                    db_info
+                )
+
+        # ==========================================
+        # 2B. PASANGAN TANGGAL + JENIS
+        # ==========================================
         date_types = sorted({
             (row["tanggal"], row["jenis"])
             for row in rows
@@ -2501,7 +2526,7 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
         if USE_POSTGRES:
 
             upsert_sql = """
-                INSERT INTO d2_imported_performance (
+                INSERT INTO public.d2_imported_performance (
                     tanggal,
                     jenis,
                     line_code,
@@ -2560,7 +2585,6 @@ def sync_imported_rows_to_performance(imported_items, mode="replace_master"):
                     data_by = VALUES(data_by),
                     updated_at = VALUES(updated_at)
             """
-
         # ==========================================
         # 4. SIMPAN DALAM SATU TRANSAKSI
         # ==========================================
